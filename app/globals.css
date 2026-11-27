@@ -364,6 +364,19 @@ a {
 .datetime input[type="datetime-local"] {
   grid-column: 1 / -1;
   grid-row: 2;
+  /* iOS Safari は日時入力に独自の最小幅を持つため、標準の見た目を外して親の幅に収める */
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 2.6em;
+  text-align: left;
+}
+
+.datetime input[type="datetime-local"]::-webkit-date-and-time-value {
+  text-align: left;
 }
 
 .datetime > .btn {
