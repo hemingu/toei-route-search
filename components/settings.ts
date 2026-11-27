@@ -14,6 +14,7 @@ export interface Settings {
   mode: SearchMode;
   modes: Mode[];
   walk: WalkSettings;
+  realtime: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -21,6 +22,7 @@ export const DEFAULT_SETTINGS: Settings = {
   mode: "fastest",
   modes: [...ALL_MODES],
   walk: { type: "time", timeValue: 5, distanceValue: 400, walkSpeed: 80, accessLimit: 1000 },
+  realtime: true,
 };
 
 const KEY = "toei-route-search:settings:v1";
@@ -62,5 +64,6 @@ export function sanitize(raw: unknown): Settings {
       walkSpeed: num(w.walkSpeed, 50, 120, d.walk.walkSpeed),
       accessLimit: num(w.accessLimit, 0, 2000, d.walk.accessLimit),
     },
+    realtime: r.realtime !== false,
   };
 }

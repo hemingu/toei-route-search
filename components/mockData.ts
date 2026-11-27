@@ -28,6 +28,8 @@ export const MOCK_RESPONSE: SearchResponse = {
           textColor: "#FFFFFF",
           headsign: "西馬込",
           tripId: "x1",
+          delay: 120,
+          delaySource: "train",
           from: { name: "押上", lat: 35.7107, lon: 139.8133 },
           to: { name: "大門", lat: 35.6556, lon: 139.7565 },
           departure: 9 * 3600 + 300,
@@ -85,6 +87,8 @@ export const MOCK_RESPONSE: SearchResponse = {
           textColor: "#FFFFFF",
           headsign: "渋谷駅前",
           tripId: "x3",
+          delay: 300,
+          delaySource: "bus",
           from: { name: "六本木駅前", lat: 35.6641, lon: 139.7316 },
           to: { name: "渋谷駅前", lat: 35.6595, lon: 139.7005 },
           departure: 23 * 3600 + 50 * 60,
@@ -98,4 +102,16 @@ export const MOCK_RESPONSE: SearchResponse = {
       ],
     },
   ],
+  realtime: {
+    status: "applied",
+    updatedAt: "2026-11-27T00:05:00.000Z",
+    delayedTrips: 3,
+    alerts: [
+      {
+        header: "浅草線 一部列車に遅れが発生しています",
+        description: "車両点検の影響で、一部の列車に10分程度の遅れが出ています。",
+        routes: ["浅草線"],
+      },
+    ],
+  },
 };

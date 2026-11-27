@@ -1,13 +1,16 @@
 import { NextResponse } from "next/server";
 import { loadNetwork } from "@/lib/data/network";
 import { buildIndex, type EngineIndex } from "@/lib/engine/index";
+import { applyRealtime, type RealtimeNetwork } from "@/lib/engine/realtime";
 import { search } from "@/lib/engine/search";
+import { getRealtimeSnapshot } from "@/lib/realtime/feeds";
 import {
   ALL_MODES,
   MAX_WALK_DISTANCE,
   type Mode,
   type Network,
   type Place,
+  type RealtimeInfo,
   type SearchRequest,
 } from "@/lib/types";
 
@@ -22,6 +25,42 @@ function getEngine() {
     cache = { net, idx: buildIndex(net) };
   }
   return cache;
+}
+
+// スナップショット（30 秒キャッシュ）ごとに反映済みネットワークを使い回す
+let rtCache: { fetchedAt: number; rn: RealtimeNetwork } | null = null;
+
+/** 検索日時が現在（日本時間）の 30 分前〜3 時間後に入っていればリアルタイムを反映する */
+function isNearNow(date: string, time: string): boolean {
+  const [h, m] = time.split(":").map(Number);
+  const target = Date.parse(`${date}T00:00:00+09:00`) + (h * 60 + m) * 60000;
+  const diff = target - Date.now();
+  return diff > -30 * 60000 && diff < 3 * 3600000;
+}
+
+async function engineFor(req: SearchRequest): Promise<{ net: Network; idx: EngineIndex; info: RealtimeInfo }> {
+  const { net, idx } = getEngine();
+  if (req.realtime === false) return { net, idx, info: { status: "off", alerts: [] } };
+  if (!isNearNow(req.date, req.time)) return { net, idx, info: { status: "not_now", alerts: [] } };
+  try {
+    const snap = await getRealtimeSnapshot(net);
+    if (snap.errors.length > 0 && snap.trips.length === 0 && snap.alerts.length === 0) {
+      return { net, idx, info: { status: "unavailable", alerts: [] } };
+    }
+    if (!rtCache || rtCache.fetchedAt !== snap.fetchedAt) {
+      rtCache = { fetchedAt: snap.fetchedAt, rn: applyRealtime(net, idx, snap.trips) };
+    }
+    const info: RealtimeInfo = {
+      status: "applied",
+      updatedAt: new Date(snap.fetchedAt).toISOString(),
+      delayedTrips: snap.trips.filter((t) => !t.canceled && t.delay >= 60).length,
+      alerts: snap.alerts,
+    };
+    return { net: rtCache.rn.net, idx: rtCache.rn.idx, info };
+  } catch (e) {
+    console.error("[route] realtime failed:", e instanceof Error ? e.message : e);
+    return { net, idx, info: { status: "unavailable", alerts: [] } };
+  }
 }
 
 class BadRequest extends Error {}
@@ -80,6 +119,7 @@ function parseRequest(body: unknown): SearchRequest {
     },
     walkSpeed: num(b.walkSpeed ?? 80, "歩く速さ", 30, 150),
     accessLimit: num(b.accessLimit ?? 1000, "最寄り停留所までの徒歩", 0, MAX_WALK_DISTANCE),
+    realtime: b.realtime !== false,
   };
 }
 
@@ -92,8 +132,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: msg }, { status: 400 });
   }
   try {
-    const { net, idx } = getEngine();
-    return NextResponse.json(search(net, idx, parsed));
+    const { net, idx, info } = await engineFor(parsed);
+    return NextResponse.json({ ...search(net, idx, parsed), realtime: info });
   } catch (e) {
     // エンジン側の入力エラー（存在しない駅など）は 400、それ以外は 500
     const msg = e instanceof Error ? e.message : String(e);

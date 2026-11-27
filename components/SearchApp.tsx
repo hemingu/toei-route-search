@@ -9,6 +9,7 @@ import PlaceInput, { buildIndex, type PlaceValue } from "./PlaceInput";
 import ModeSelector from "./ModeSelector";
 import WalkLimitInput from "./WalkLimitInput";
 import ItineraryList from "./ItineraryList";
+import RealtimeStatus from "./RealtimeStatus";
 import { nowJst } from "./format";
 import { DEFAULT_SETTINGS, loadSettings, sanitize, saveSettings, type Settings } from "./settings";
 import { MOCK_RESPONSE } from "./mockData";
@@ -79,6 +80,7 @@ export default function SearchApp() {
         walkSpeed: q.has("ws") ? Number(q.get("ws")) : base.walk.walkSpeed,
         accessLimit: q.has("al") ? Number(q.get("al")) : base.walk.accessLimit,
       },
+      realtime: q.has("rt") ? q.get("rt") !== "0" : base.realtime,
     });
     const now = nowJst();
     setSettings(fromUrl);
@@ -165,6 +167,7 @@ export default function SearchApp() {
         walkLimit: { type: w.type, value: w.type === "time" ? w.timeValue : w.distanceValue },
         walkSpeed: w.walkSpeed,
         accessLimit: w.accessLimit,
+        realtime: s.realtime,
       };
 
       // 共有用に URL へ反映
@@ -182,6 +185,7 @@ export default function SearchApp() {
         q.set("wd", String(w.distanceValue));
         q.set("ws", String(w.walkSpeed));
         q.set("al", String(w.accessLimit));
+        if (!s.realtime) q.set("rt", "0");
         if (mock.current) q.set("mock", "1");
         window.history.replaceState(null, "", `?${q.toString()}`);
       } catch {
@@ -315,6 +319,21 @@ export default function SearchApp() {
           <ModeSelector value={settings.modes as Mode[]} onChange={(modes) => setS({ modes: ALL_MODES.filter((m) => modes.includes(m)) })} />
           <WalkLimitInput value={settings.walk} onChange={(walk) => setS({ walk })} />
 
+          <div className="fieldset rt-option">
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={settings.realtime}
+                onChange={(e) => setS({ realtime: e.target.checked })}
+                aria-describedby="rt-help"
+              />
+              リアルタイムの遅延を反映
+            </label>
+            <p id="rt-help" className="help">
+              現在時刻付近の検索のみ。地下鉄・都電は実績、バスは車両位置からの推定
+            </p>
+          </div>
+
           <button type="submit" className="btn primary large" disabled={loading}>
             {loading ? "検索中…" : "検索"}
           </button>
@@ -335,6 +354,7 @@ export default function SearchApp() {
           {!loading && result && itineraries.length === 0 && (
             <p className="msg">{result.message ?? "条件に合う経路が見つかりませんでした。"}</p>
           )}
+          {!loading && result?.realtime && <RealtimeStatus info={result.realtime} />}
           {!loading && itineraries.length > 0 && (
             <>
               {result?.message && <p className="msg">{result.message}</p>}

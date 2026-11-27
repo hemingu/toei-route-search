@@ -14,8 +14,19 @@
 | 必要な対応 | ・出典の表示「東京都交通局・公共交通オープンデータ協議会」<br>・ライセンス名とリンクの表示<br>・加工した旨の表示（経路探索用にデータを加工している）<br>・公式サービスと誤認させない。正確性・完全性を保証しない旨の注記 |
 | 本アプリでの対応 | フッターと `/about` に出典・ライセンス・加工の旨・免責を表示 |
 
+### リアルタイム情報（GTFS-RT）
+
+| フィード | URL（トークン不要） | ライセンス |
+|---|---|---|
+| 鉄道 TripUpdate（地下鉄・都電） | `https://api-public.odpt.org/api/v4/gtfs/realtime/toei_odpt_train_trip_update` | CC BY 4.0 |
+| 鉄道 VehiclePosition | `https://api-public.odpt.org/api/v4/gtfs/realtime/toei_odpt_train_vehicle` | CC BY 4.0 |
+| 鉄道 Alert（運行情報） | `https://api-public.odpt.org/api/v4/gtfs/realtime/toei_odpt_train_alert` | CC BY 4.0 |
+| バス VehiclePosition | `https://api-public.odpt.org/api/v4/gtfs/realtime/ToeiBus` | CC BY 4.0 |
+
+出典表示は時刻表データと同じ。日暮里・舎人ライナーの遅延情報と、バスの TripUpdate は提供されていない（バスは車両位置から推定）。
+
 注意：
-- `api.odpt.org`（トークン付き）の API には別途「公共交通オープンデータ基本ライセンス」と開発者サイトの利用規約がかかる。本アプリはトークン不要の `api-public` の GTFS ファイルだけを使う。リアルタイム情報（遅延・在線）を追加するときは、そのデータセットのライセンスを改めて確認する。
+- `api.odpt.org`（トークン付き）の API には別途「公共交通オープンデータ基本ライセンス」と開発者サイトの利用規約がかかる。本アプリはトークン不要の `api-public` のデータだけを使う。
 - 東京都交通局のロゴ、路線記号マーク、「都営」を使った公式と紛らわしい名称・デザインは使わない。路線の色は GTFS の `route_color` に含まれるデータとして表示する。
 
 ## 2. 地図タイル（国土地理院）
@@ -42,6 +53,7 @@
 | Next.js / React | MIT |
 | MapLibre GL JS | BSD-3-Clause |
 | @vercel/analytics | MIT |
+| gtfs-realtime-bindings | Apache-2.0 |
 | fflate | MIT |
 | csv-parse | MIT |
 

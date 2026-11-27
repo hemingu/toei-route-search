@@ -1,0 +1,247 @@
+// GTFS-RT のデコード結果から TripRealtime / RealtimeAlert を作る純関数群
+import type { Network, RealtimeAlert, TripRealtime } from "../types";
+
+/** 遅延がこの秒数未満の便は出力しない */
+export const MIN_DELAY = 60;
+const MAX_DELAY = 3 * 3600;
+/**
+ * バスの推定遅延の上限。実データで、同じ系統の全車両が一律に約 30 分遅れと推定される例があった
+ * （便 ID の割り当てずれの疑い）。これを超える推定は信頼できないとして反映しない（時刻表どおり扱う）。
+ */
+export const BUS_MAX_TRUSTED_DELAY = 20 * 60;
+const JST = 9 * 3600;
+const STOPPED_AT = 1;
+const CANCELED = 3;
+
+// --- デコード結果（plain object / protobufjs クラス両対応）の緩い型 ---
+type Num = number | { toNumber(): number } | null | undefined;
+interface Ev { time?: Num }
+interface Stu { stopSequence?: number | null; stopId?: string | null; arrival?: Ev | null; departure?: Ev | null }
+interface TripDesc { tripId?: string | null; startDate?: string | null; scheduleRelationship?: number | null }
+interface TextT { translation?: { text?: string | null; language?: string | null }[] | null }
+interface VehicleT {
+  trip?: TripDesc | null;
+  currentStopSequence?: number | null;
+  currentStatus?: number | null;
+  stopId?: string | null;
+  position?: { latitude?: number; longitude?: number } | null;
+  timestamp?: Num;
+}
+export interface FeedLike {
+  header?: { timestamp?: Num } | null;
+  entity?: {
+    id?: string;
+    tripUpdate?: { trip?: TripDesc | null; stopTimeUpdate?: Stu[] | null } | null;
+    vehicle?: VehicleT | null;
+    alert?: {
+      activePeriod?: { start?: Num; end?: Num }[] | null;
+      informedEntity?: { routeId?: string | null; trip?: TripDesc | null }[] | null;
+      effect?: number | string | null;
+      headerText?: TextT | null;
+      descriptionText?: TextT | null;
+    } | null;
+  }[] | null;
+}
+
+const num = (x: Num): number | undefined => {
+  if (x == null) return undefined;
+  const v = typeof x === "number" ? x : x.toNumber();
+  return Number.isFinite(v) && v !== 0 ? v : undefined;
+};
+
+/** フィードヘッダの時刻（秒） */
+export function feedTimestamp(f: FeedLike): number | undefined {
+  return num(f.header?.timestamp);
+}
+
+// --- tripId → (pattern, trip) の索引 ---
+export interface TripRef { pi: number; ti: number }
+const lookups = new WeakMap<Network, Map<string, TripRef>>();
+export function tripLookup(net: Network): Map<string, TripRef> {
+  let m = lookups.get(net);
+  if (!m) {
+    const mm = new Map<string, TripRef>();
+    net.patterns.forEach((p, pi) => p.trips.forEach((t, ti) => mm.set(t.id, { pi, ti })));
+    lookups.set(net, mm);
+    m = mm;
+  }
+  return m;
+}
+
+/** 日付 "YYYYMMDD" の JST 0 時の unix 秒 */
+export function midnightOf(date: string): number {
+  const y = +date.slice(0, 4), mo = +date.slice(4, 6), d = +date.slice(6, 8);
+  return Date.UTC(y, mo - 1, d) / 1000 - JST;
+}
+function dateOf(midnight: number): string {
+  const d = new Date((midnight + JST) * 1000);
+  return d.toISOString().slice(0, 10).replace(/-/g, "");
+}
+const clampDelay = (v: number) => Math.min(MAX_DELAY, Math.max(0, Math.round(v)));
+
+// --- 鉄道 ---
+export function trainTrips(net: Network, tripUpdates: FeedLike, vehicles: FeedLike, nowSec: number): TripRealtime[] {
+  const lk = tripLookup(net);
+  const veh = new Map<string, VehicleT>();
+  for (const e of vehicles.entity ?? []) {
+    const id = e.vehicle?.trip?.tripId;
+    if (id && e.vehicle) veh.set(id, e.vehicle);
+  }
+  const out: TripRealtime[] = [];
+  for (const e of tripUpdates.entity ?? []) {
+    const tu = e.tripUpdate;
+    const rawId = tu?.trip?.tripId;
+    const date = tu?.trip?.startDate;
+    if (!tu || !rawId || !date) continue;
+    const tripId = "T:" + rawId;
+    const ref = lk.get(tripId);
+    if (!ref) continue;
+    if (tu.trip?.scheduleRelationship === CANCELED) {
+      out.push({ tripId, date, delay: 0, fromPos: 0, canceled: true, source: "train" });
+      continue;
+    }
+    const pat = net.patterns[ref.pi];
+    const times = pat.trips[ref.ti].times;
+    const n = pat.stops.length;
+    const byPos = new Map<number, Stu>();
+    for (const s of tu.stopTimeUpdate ?? []) {
+      if (s.stopSequence != null) byPos.set(s.stopSequence - 1, s);
+    }
+    const mid = midnightOf(date);
+    let pos = -1; // 到達済みの最後の停留所
+    let stopped = false;
+    const v = veh.get(rawId);
+    if (v && v.currentStopSequence != null && v.currentStopSequence > 0) {
+      const k = v.currentStopSequence - 1;
+      stopped = v.currentStatus === STOPPED_AT;
+      pos = stopped ? k : k - 1;
+    } else {
+      // 車両位置なし：現在時刻以前の最後の更新
+      for (const [p, s] of [...byPos.entries()].sort((a, b) => a[0] - b[0])) {
+        const t = num(s.departure?.time) ?? num(s.arrival?.time);
+        if (t != null && t <= nowSec) pos = p;
+      }
+    }
+    if (pos < 0 || pos >= n) continue;
+    const s = byPos.get(pos);
+    if (!s) continue;
+    const actual = stopped
+      ? (num(s.arrival?.time) ?? num(s.departure?.time))
+      : (num(s.departure?.time) ?? num(s.arrival?.time));
+    if (actual == null) continue;
+    const sched = stopped ? times[2 * pos] : times[2 * pos + 1];
+    const delay = clampDelay(actual - mid - sched);
+    const fromPos = stopped ? pos : pos + 1;
+    if (delay < MIN_DELAY || fromPos >= n) continue;
+    out.push({ tripId, date, delay, fromPos, source: "train" });
+  }
+  return out;
+}
+
+// --- バス ---
+function haversine(aLat: number, aLon: number, bLat: number, bLon: number): number {
+  const r = Math.PI / 180;
+  const dLat = (bLat - aLat) * r, dLon = (bLon - aLon) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(aLat * r) * Math.cos(bLat * r) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.sqrt(h));
+}
+
+export function busTrips(net: Network, vehicles: FeedLike, nowSec: number): TripRealtime[] {
+  const lk = tripLookup(net);
+  const out: TripRealtime[] = [];
+  const todayMid = Math.floor((nowSec + JST) / 86400) * 86400 - JST;
+  for (const e of vehicles.entity ?? []) {
+    const v = e.vehicle;
+    const rawId = v?.trip?.tripId;
+    const ts = num(v?.timestamp);
+    if (!v || !rawId || ts == null || nowSec - ts > 600) continue;
+    const tripId = "B:" + rawId;
+    const ref = lk.get(tripId);
+    if (!ref) continue;
+    const pat = net.patterns[ref.pi];
+    const times = pat.trips[ref.ti].times;
+    const n = pat.stops.length;
+    const seqPos = v.currentStopSequence != null ? v.currentStopSequence - 1 : -1;
+    // stopId 一致を優先（同じ停留所が複数あれば seq に近いもの）
+    let k = -1;
+    if (v.stopId) {
+      const want = "B:" + v.stopId;
+      for (let i = 0; i < n; i++) {
+        if (net.stops[pat.stops[i]].id !== want) continue;
+        if (k < 0 || Math.abs(i - seqPos) < Math.abs(k - seqPos)) k = i;
+      }
+    }
+    if (k < 0) k = seqPos;
+    if (k < 0 || k >= n) continue;
+    let expected: number;
+    if (v.currentStatus === STOPPED_AT) {
+      expected = times[2 * k];
+    } else if (k === 0) {
+      expected = times[0];
+    } else {
+      const a = net.stops[pat.stops[k - 1]], b = net.stops[pat.stops[k]];
+      const lat = v.position?.latitude, lon = v.position?.longitude;
+      const seg = haversine(a.lat, a.lon, b.lat, b.lon);
+      let f = 1;
+      if (lat != null && lon != null && seg > 0) {
+        f = Math.min(1, Math.max(0, haversine(a.lat, a.lon, lat, lon) / seg));
+      }
+      const dep = times[2 * (k - 1) + 1];
+      expected = dep + f * (times[2 * k] - dep);
+    }
+    // サービス日：今日と昨日のうち時刻が合う方
+    const mid = Math.abs(expected + todayMid - ts) <= Math.abs(expected + todayMid - 86400 - ts)
+      ? todayMid
+      : todayMid - 86400;
+    const delay = clampDelay(ts - (expected + mid));
+    if (delay < MIN_DELAY || delay > BUS_MAX_TRUSTED_DELAY) continue;
+    out.push({ tripId, date: dateOf(mid), delay, fromPos: k, source: "bus" });
+  }
+  return out;
+}
+
+// --- 運行情報 ---
+const EFFECTS = [
+  "UNKNOWN_EFFECT", "NO_SERVICE", "REDUCED_SERVICE", "SIGNIFICANT_DELAYS", "DETOUR", "ADDITIONAL_SERVICE",
+  "MODIFIED_SERVICE", "OTHER_EFFECT", "UNKNOWN_EFFECT", "STOP_MOVED", "NO_EFFECT", "ACCESSIBILITY_ISSUE",
+];
+function pickText(t?: TextT | null): string {
+  const tr = t?.translation ?? [];
+  return (tr.find((x) => x.language === "ja") ?? tr[0])?.text ?? "";
+}
+
+export function parseAlerts(net: Network, alertFeed: FeedLike, nowSec: number): RealtimeAlert[] {
+  const lk = tripLookup(net);
+  const routeIdx = new Map<string, string>();
+  net.routes.forEach((r) => routeIdx.set(r.id, r.name));
+  const out: RealtimeAlert[] = [];
+  for (const e of alertFeed.entity ?? []) {
+    const a = e.alert;
+    if (!a) continue;
+    const periods = a.activePeriod ?? [];
+    if (periods.length > 0) {
+      const ok = periods.some((p) => (num(p.start) ?? 0) <= nowSec && nowSec <= (num(p.end) ?? Infinity));
+      if (!ok) continue;
+    }
+    const routes = new Set<string>();
+    for (const ie of a.informedEntity ?? []) {
+      if (ie.routeId) {
+        const nm = routeIdx.get("T:" + ie.routeId) ?? routeIdx.get("B:" + ie.routeId);
+        if (nm) routes.add(nm);
+      }
+      const tid = ie.trip?.tripId;
+      if (tid) {
+        const ref = lk.get("T:" + tid) ?? lk.get("B:" + tid);
+        if (ref) routes.add(net.routes[net.patterns[ref.pi].route].name);
+      }
+    }
+    const eff = a.effect;
+    out.push({
+      header: pickText(a.headerText),
+      description: pickText(a.descriptionText),
+      routes: [...routes],
+      effect: typeof eff === "number" ? EFFECTS[eff] : (eff ?? undefined),
+    });
+  }
+  return out;
+}

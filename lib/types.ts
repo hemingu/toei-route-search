@@ -44,6 +44,8 @@ export interface NetTrip {
   service: number; // services 配列のインデックス
   /** [arr0, dep0, arr1, dep1, ...]（パターンの停留所順） */
   times: number[];
+  /** リアルタイム遅延を反映した臨時便のときだけ付く（times は遅延込み） */
+  rt?: { delay: number; fromPos: number; source: RealtimeSource };
 }
 
 /** 同じ停留所列を走る便の集まり（RAPTOR の "route"） */
@@ -127,6 +129,7 @@ export interface SearchRequest {
   walkLimit: WalkLimit; // 乗換時の徒歩の上限
   walkSpeed: number; // m/分（既定 80）
   accessLimit: number; // 出発地→最初の停留所、最後の停留所→目的地 の徒歩上限（m、既定 1000）
+  realtime?: boolean; // リアルタイムの遅延を反映するか（既定 true）
 }
 
 /** 道のりは直線距離 × この係数で見積もる */
@@ -161,6 +164,9 @@ export interface TransitLeg {
   textColor: string;
   headsign: string;
   tripId: string;
+  /** 遅延（秒）。リアルタイム反映時のみ。departure/arrival/stops は遅延込みの時刻 */
+  delay?: number;
+  delaySource?: RealtimeSource;
   from: LegPlace;
   to: LegPlace;
   departure: number;
@@ -185,6 +191,48 @@ export interface SearchResponse {
   itineraries: Itinerary[]; // mode の基準で良い順
   /** 見つからなかったときなどの説明 */
   message?: string;
+  realtime?: RealtimeInfo;
+}
+
+// ---------------------------------------------------------------------------
+// リアルタイム（GTFS-RT）
+// ---------------------------------------------------------------------------
+
+/** train: TripUpdate の実績時刻から算出 / bus: 車両位置から推定 */
+export type RealtimeSource = "train" | "bus";
+
+/** 1 便ぶんのリアルタイム情報（lib/realtime が作り、lib/engine/realtime が探索に反映する） */
+export interface TripRealtime {
+  tripId: string; // 接頭辞付き（"T:102027H0" / "B:08501-1-09-172-2133"）
+  date: string; // その便の運行日（サービス日）"YYYYMMDD"
+  /** 遅延秒数（0 以上）。パターン内の位置 fromPos 以降の到着・発車に足す */
+  delay: number;
+  fromPos: number;
+  canceled?: boolean; // 運休（その日のその便を探索から外す）
+  source: RealtimeSource;
+}
+
+export interface RealtimeAlert {
+  header: string;
+  description: string;
+  routes: string[]; // 対象の路線名（NetRoute.name）。空なら全体
+  effect?: string; // GTFS-RT の effect（"NO_SERVICE" など）
+}
+
+export interface RealtimeSnapshot {
+  fetchedAt: number; // ms
+  trips: TripRealtime[];
+  alerts: RealtimeAlert[];
+  /** 取得に失敗したフィード名 */
+  errors: string[];
+}
+
+export interface RealtimeInfo {
+  /** applied: 反映済み / off: 利用者が無効化 / not_now: 検索日時が現在から離れているため反映せず / unavailable: 取得失敗 */
+  status: "applied" | "off" | "not_now" | "unavailable";
+  updatedAt?: string; // ISO8601（取得時刻）
+  delayedTrips?: number; // 遅延が 1 分以上の便の数
+  alerts: RealtimeAlert[];
 }
 
 /** GET /stations.json（ビルド時に public/ へ生成）の要素 */

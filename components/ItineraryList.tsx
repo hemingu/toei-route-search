@@ -33,6 +33,18 @@ function LegView({ leg }: { leg: Leg }) {
     );
   }
   const mids = leg.stops.slice(1, -1);
+  const delay = leg.delay ?? 0;
+  const delayed = delay >= 60;
+  const delayMin = Math.round(delay / 60);
+  const timeView = (t: number) =>
+    delayed ? (
+      <span className="t">
+        <s className="sched" aria-label={`定刻 ${fmtTime(t - delay)}`}>{fmtTime(t - delay)}</s>{" "}
+        <span className="rt-time">{fmtTime(t)}</span>
+      </span>
+    ) : (
+      <span className="t">{fmtTime(t)}</span>
+    );
   return (
     <li className="leg transit" style={{ borderLeftColor: leg.color }}>
       <div className="leg-head">
@@ -40,9 +52,14 @@ function LegView({ leg }: { leg: Leg }) {
           {leg.routeName}
         </span>
         {leg.headsign && <span className="headsign">{leg.headsign}行</span>}
+        {delayed && (
+          <span className="delay-badge">
+            <span aria-hidden="true">⏱ </span>約{delayMin}分遅れ{leg.delaySource === "bus" ? "（推定）" : ""}
+          </span>
+        )}
       </div>
       <div className="leg-stop">
-        <span className="t">{fmtTime(leg.departure)}</span>
+        {timeView(leg.departure)}
         <span>{leg.from.name}</span>
       </div>
       {mids.length > 0 ? (
@@ -70,7 +87,7 @@ function LegView({ leg }: { leg: Leg }) {
         <div className="leg-mid muted">1区間</div>
       )}
       <div className="leg-stop">
-        <span className="t">{fmtTime(leg.arrival)}</span>
+        {timeView(leg.arrival)}
         <span>{leg.to.name}</span>
       </div>
     </li>
@@ -109,6 +126,9 @@ export default function ItineraryList({ itineraries, selected, onSelect }: Props
                   徒歩 約{walkMin}分（{fmtDistance(it.walkDistance)}）
                 </span>
               </span>
+              {it.legs.some((l) => l.type === "transit" && (l.delay ?? 0) >= 60) && (
+                <span className="delay-badge small">遅延あり</span>
+              )}
               <span className="itin-badges" aria-hidden="true">
                 {it.legs
                   .filter((l) => l.type === "transit")

@@ -238,6 +238,10 @@ class Searcher {
       arrival: trip.times[2 * st.alight] + shift,
       stops,
       geometry,
+      // リアルタイム反映の臨時便なら遅延を付ける（降車が遅延区間にかかる場合）
+      ...(trip.rt && st.alight >= trip.rt.fromPos
+        ? { delay: trip.rt.delay, delaySource: trip.rt.source }
+        : {}),
     };
   }
 
