@@ -1,0 +1,22 @@
+name: 時刻表データの更新
+
+# GTFS はビルド時（prebuild）に取得するため、定期的に Vercel を再デプロイしてデータを最新にする。
+# リポジトリの Secrets に VERCEL_DEPLOY_HOOK_URL（Vercel の Settings → Git → Deploy Hooks で作成）を登録する。
+on:
+  schedule:
+    - cron: "0 18 * * *" # 毎日 03:00 JST
+  workflow_dispatch:
+
+jobs:
+  redeploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Vercel のデプロイフックを呼ぶ
+        env:
+          HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "VERCEL_DEPLOY_HOOK_URL が未設定のためスキップします"
+            exit 0
+          fi
+          curl -fsS -X POST "$HOOK"

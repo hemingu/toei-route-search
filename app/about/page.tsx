@@ -1,0 +1,79 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+
+export const metadata: Metadata = {
+  title: "このサービスについて｜都営ルート検索（非公式）",
+};
+
+export default function AboutPage() {
+  return (
+    <main className="about">
+      <p>
+        <Link href="/">← 経路検索に戻る</Link>
+      </p>
+      <h1>このサービスについて・出典・利用条件</h1>
+
+      <p className="notice">
+        本サービスは東京都交通局の公式サービスではありません。都営地下鉄・都営バス・都電荒川線・日暮里・舎人ライナーのみを利用した経路を探す、個人による非公式のサービスです。
+      </p>
+
+      <h2>データの出典</h2>
+      <ul>
+        <li>
+          東京都交通局（
+          <a href="https://www.kotsu.metro.tokyo.jp/" target="_blank" rel="noopener noreferrer">
+            https://www.kotsu.metro.tokyo.jp/
+          </a>
+          ）
+        </li>
+        <li>
+          公共交通オープンデータ協議会（
+          <a href="https://www.odpt.org/" target="_blank" rel="noopener noreferrer">
+            https://www.odpt.org/
+          </a>
+          ）
+        </li>
+      </ul>
+      <p>
+        ライセンス：
+        <a href="https://creativecommons.org/licenses/by/4.0/deed.ja" target="_blank" rel="noopener noreferrer">
+          クリエイティブ・コモンズ 表示 4.0 国際（CC BY 4.0）
+        </a>
+      </p>
+      <p>提供されたデータは、本サービスが経路探索用に加工して利用しています。</p>
+
+      <h2>免責事項</h2>
+      <p>
+        本サービスで提供する情報は公共交通オープンデータセンターを通じて提供されたデータを利用していますが、その正確性・完全性・最新性を保証するものではありません。実際の運行状況とは異なる場合があります。本サービスの利用により生じた損害について一切の責任を負いません。本サービスに関するお問い合わせを東京都交通局および公共交通オープンデータ協議会に行わないでください。
+      </p>
+
+      <h2>経路の計算方法</h2>
+      <ul>
+        <li>徒歩距離は、2 地点間の直線距離×1.3 で見積もった道のりです。実際の道のりとは異なります。</li>
+        <li>同一駅名の駅間（路線が異なる場合を含む）は、駅構内乗換として扱います。</li>
+        <li>時刻表（計画ダイヤ）に基づいて計算します。遅延や運休などの運行情報は考慮しません。</li>
+        <li>運賃は表示しません。</li>
+      </ul>
+
+      <h2>地図</h2>
+      <p>
+        地図は
+        <a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener noreferrer">
+          国土地理院（地理院タイル）
+        </a>
+        を利用しています。
+      </p>
+
+      <h2>利用しているオープンソースソフトウェア</h2>
+      <ul>
+        <li>Next.js（MIT License）</li>
+        <li>MapLibre GL JS（BSD-3-Clause License）</li>
+      </ul>
+
+      <h2>アクセス解析</h2>
+      <p>
+        サービスの改善のため、Vercel Web Analytics を利用しています。Cookie を使用せず、個人を特定しない匿名の集計のみを行います。
+      </p>
+    </main>
+  );
+}

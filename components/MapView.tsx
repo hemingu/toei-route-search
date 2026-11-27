@@ -1,0 +1,186 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import * as maplibregl from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
+import type { Itinerary } from "@/lib/types";
+
+export interface MapPoint {
+  lat: number;
+  lon: number;
+}
+
+interface Props {
+  from: MapPoint | null;
+  to: MapPoint | null;
+  itinerary: Itinerary | null;
+  picking: boolean;
+  onPick: (lat: number, lon: number) => void;
+}
+
+const SRC = "itin";
+
+interface Evt {
+  fire(t: string): void;
+  once(t: string, f: () => void): void;
+  off(t: string, f: () => void): void;
+}
+
+function pinEl(text: string, cls: string): HTMLElement {
+  const el = document.createElement("div");
+  el.className = `map-pin ${cls}`;
+  el.textContent = text;
+  return el;
+}
+
+function dotEl(): HTMLElement {
+  const el = document.createElement("div");
+  el.className = "map-dot";
+  return el;
+}
+
+export default function MapView({ from, to, itinerary, picking, onPick }: Props) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<maplibregl.Map | null>(null);
+  const readyRef = useRef(false);
+  const markersRef = useRef<maplibregl.Marker[]>([]);
+  const pickingRef = useRef(picking);
+  const onPickRef = useRef(onPick);
+  useEffect(() => {
+    pickingRef.current = picking;
+    onPickRef.current = onPick;
+    const c = mapRef.current?.getCanvas();
+    if (c) c.style.cursor = picking ? "crosshair" : "";
+  }, [picking, onPick]);
+
+  // 初期化
+  useEffect(() => {
+    if (!containerRef.current) return;
+    maplibregl.setWorkerUrl("/maplibre-gl-worker.mjs");
+    const map = new maplibregl.Map({
+      container: containerRef.current,
+      center: [139.75, 35.69],
+      zoom: 11,
+      style: {
+        version: 8,
+        sources: {
+          gsi: {
+            type: "raster",
+            tiles: ["https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png"],
+            tileSize: 256,
+            maxzoom: 18,
+            attribution:
+              '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院タイル</a>',
+          },
+        },
+        layers: [{ id: "gsi", type: "raster", source: "gsi" }],
+      },
+    });
+    mapRef.current = map;
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+    map.on("load", () => {
+      map.addSource(SRC, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({
+        id: "itin-casing",
+        type: "line",
+        source: SRC,
+        filter: ["==", ["get", "t"], "transit"],
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": "#ffffff", "line-width": 8 },
+      });
+      map.addLayer({
+        id: "itin-transit",
+        type: "line",
+        source: SRC,
+        filter: ["==", ["get", "t"], "transit"],
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": ["get", "color"], "line-width": 5 },
+      });
+      map.addLayer({
+        id: "itin-walk",
+        type: "line",
+        source: SRC,
+        filter: ["==", ["get", "t"], "walk"],
+        layout: { "line-join": "round" },
+        paint: { "line-color": "#555555", "line-width": 4, "line-dasharray": [1.5, 1.5] },
+      });
+      readyRef.current = true;
+      (map as unknown as Evt).fire("itin-ready");
+    });
+    map.on("click", (e: maplibregl.MapMouseEvent) => {
+      if (pickingRef.current) onPickRef.current(e.lngLat.lat, e.lngLat.lng);
+    });
+    return () => {
+      markersRef.current.forEach((m) => m.remove());
+      markersRef.current = [];
+      readyRef.current = false;
+      map.remove();
+      mapRef.current = null;
+    };
+  }, []);
+
+  // 描画の更新
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const apply = () => {
+      markersRef.current.forEach((m) => m.remove());
+      markersRef.current = [];
+      const add = (el: HTMLElement, lon: number, lat: number) =>
+        markersRef.current.push(new maplibregl.Marker({ element: el }).setLngLat([lon, lat]).addTo(map));
+
+      const src = map.getSource(SRC) as maplibregl.GeoJSONSource | undefined;
+      const features: GeoJSON.Feature[] = [];
+      const bounds = new maplibregl.LngLatBounds();
+      let hasBounds = false;
+      const extend = (lon: number, lat: number) => {
+        bounds.extend([lon, lat]);
+        hasBounds = true;
+      };
+
+      if (itinerary) {
+        const transits = itinerary.legs.filter((l) => l.type === "transit");
+        itinerary.legs.forEach((leg) => {
+          const coords = leg.geometry.length >= 2 ? leg.geometry : [
+            [leg.from.lon, leg.from.lat] as [number, number],
+            [leg.to.lon, leg.to.lat] as [number, number],
+          ];
+          coords.forEach(([lo, la]) => extend(lo, la));
+          features.push({
+            type: "Feature",
+            properties: { t: leg.type, color: leg.type === "transit" ? leg.color : "#555555" },
+            geometry: { type: "LineString", coordinates: coords },
+          });
+        });
+        transits.forEach((l, i) => {
+          if (i > 0) add(dotEl(), l.from.lon, l.from.lat);
+          if (i < transits.length - 1) add(dotEl(), l.to.lon, l.to.lat);
+        });
+      }
+      src?.setData({ type: "FeatureCollection", features });
+
+      if (from) {
+        add(pinEl("出", "from"), from.lon, from.lat);
+        extend(from.lon, from.lat);
+      }
+      if (to) {
+        add(pinEl("着", "to"), to.lon, to.lat);
+        extend(to.lon, to.lat);
+      }
+      if (hasBounds) {
+        const pad = { top: 60, bottom: 60, left: 50, right: 50 };
+        if (itinerary || (from && to)) map.fitBounds(bounds, { padding: pad, maxZoom: 16, duration: 600 });
+        else map.flyTo({ center: bounds.getCenter(), zoom: Math.max(map.getZoom(), 14), duration: 600 });
+      }
+    };
+    if (readyRef.current) apply();
+    else {
+      (map as unknown as Evt).once("itin-ready", apply);
+      return () => {
+        (map as unknown as Evt).off("itin-ready", apply);
+      };
+    }
+  }, [from, to, itinerary]);
+
+  return <div ref={containerRef} className="map-container" aria-label="地図" />;
+}
