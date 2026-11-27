@@ -77,7 +77,9 @@ export default function AboutPage() {
 
       <h2>経路の計算方法</h2>
       <ul>
-        <li>徒歩距離は、2 地点間の直線距離×1.3 で見積もった道のりです。実際の道のりとは異なります。</li>
+        <li>
+          乗換の徒歩距離は、OpenStreetMap の道路・歩道のデータから求めた道のりです（停留所を最寄りの道に結びつけて計算）。駅の地下通路や施設内の通路は反映されないことがあります。道路データに結びつけられなかった停留所と、出発地・目的地からの徒歩は、直線距離×1.3 で見積もっています。
+        </li>
         <li>同一駅名の駅間（路線が異なる場合を含む）は、駅構内乗換として扱います。</li>
         <li>基本は時刻表（計画ダイヤ）に基づいて計算します。現在時刻付近の検索では、下記のリアルタイム情報による遅延を反映できます。</li>
         <li>運賃は表示しません。</li>
@@ -113,6 +115,23 @@ export default function AboutPage() {
         </a>
         （「街区レベル位置参照情報 国土交通省」「大字・町丁目位置参照情報 国土交通省」、東京都、令和7年）を、都営交通の停留所の周辺に絞って加工して利用しています。
         位置は街区（「〇番」）または町丁目の代表地点で、建物の位置とは異なります。入力した住所は本サービスのサーバー内で検索し、外部には送信しません。
+      </p>
+
+      <h2>徒歩の道のり</h2>
+      <p>
+        乗換の徒歩距離の計算に
+        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
+          © OpenStreetMap contributors
+        </a>
+        のデータを利用しています。計算した停留所間の道のりの表は派生データベースとして、
+        <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">
+          Open Database License (ODbL) 1.0
+        </a>
+        で
+        <a href="https://github.com/hemingu/toei-route-search/releases/tag/walk-data" target="_blank" rel="noopener noreferrer">
+          公開
+        </a>
+        しています。
       </p>
 
       <h2>利用しているオープンソースソフトウェア</h2>

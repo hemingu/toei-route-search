@@ -2,6 +2,7 @@
 import { ALL_MODES, MAX_WALK_DISTANCE, WALK_DETOUR_FACTOR, type Network } from "../types";
 import { activeServices } from "./calendar";
 import { haversine } from "./geo";
+import type { WalkTable } from "../walk/types";
 
 export interface EngineIndex {
   nStops: number;
@@ -13,7 +14,7 @@ export interface EngineIndex {
   spOff: Int32Array;
   spPat: Int32Array;
   spPos: Int32Array;
-  /** 徒歩乗換エッジ（CSR、距離の昇順。道のり見積もり m） */
+  /** 徒歩乗換エッジ（CSR、距離の昇順。m。OSM の道のり、なければ直線×係数の見積もり） */
   wOff: Int32Array;
   wTo: Int32Array;
   wDist: Float32Array;
@@ -27,12 +28,18 @@ export interface EngineIndex {
   stationStops: Map<string, number[]>;
   stationIndex: Map<string, number>;
   activeCache: Map<string, Uint8Array>;
+  /** 徒歩乗換に OSM の道のりを使った停留所の数（0 なら全て見積もり） */
+  walkFromTable: number;
 }
 
 /** 駅構内乗換の標準歩行速度（m/分） */
 const STATION_SPEED = 80;
 
-export function buildIndex(net: Network): EngineIndex {
+/**
+ * @param walk 停留所間の道のり表（OSM）。渡すと、表に載っている停留所どうしの徒歩乗換は道のりを使い、
+ *   表にない停留所が関わる組み合わせだけ直線距離×係数で見積もる。
+ */
+export function buildIndex(net: Network, walk?: WalkTable | null): EngineIndex {
   const n = net.stops.length;
   const stopLat = new Float64Array(n);
   const stopLon = new Float64Array(n);
@@ -110,6 +117,23 @@ export function buildIndex(net: Network): EngineIndex {
     if (l) l.push(i);
     else grid.set(key, [i]);
   }
+  // 道のり表：net の停留所インデックス → 表の行。unsnapped は表にないものとして扱う
+  const tableRow = new Int32Array(n).fill(-1);
+  let tableStopIdx: Int32Array | null = null;
+  if (walk) {
+    const byId = new Map<string, number>();
+    net.stops.forEach((s, i) => byId.set(s.id, i));
+    const unsnapped = new Set(walk.unsnapped);
+    tableStopIdx = new Int32Array(walk.stops.length).fill(-1);
+    walk.stops.forEach((id, r) => {
+      const i = byId.get(id);
+      if (i === undefined) return;
+      tableStopIdx![r] = i;
+      if (!unsnapped.has(id)) tableRow[i] = r;
+    });
+  }
+  let walkFromTable = 0;
+
   const M_PER_DEG = 111195;
   const lim2 = maxStraight * maxStraight * 1.02;
   const wOff = new Int32Array(n + 1);
@@ -121,12 +145,26 @@ export function buildIndex(net: Network): EngineIndex {
     tmpTo.length = 0;
     tmpD.length = 0;
     const keyI = net.stops[i].stationKey;
+    const rowI = tableRow[i];
+    if (rowI >= 0 && walk && tableStopIdx) {
+      // 表にある停留所どうしは OSM の道のり
+      walkFromTable++;
+      for (let e = walk.off[rowI]; e < walk.off[rowI + 1]; e++) {
+        const j = tableStopIdx[walk.to[e]];
+        if (j < 0 || j === i || tableRow[j] < 0 || net.stops[j].stationKey === keyI) continue;
+        if (walk.dist[e] > MAX_WALK_DISTANCE) continue;
+        tmpTo.push(j);
+        tmpD.push(walk.dist[e]);
+      }
+    }
     for (let dx = -1; dx <= 1; dx++) {
       for (let dy = -1; dy <= 1; dy++) {
         const cell = grid.get((cx[i] + dx) * 100000 + (cy[i] + dy));
         if (!cell) continue;
         for (const j of cell) {
           if (j === i || net.stops[j].stationKey === keyI) continue;
+          // 両方が表にあるなら上で道のりを入れ済み（表にない＝道のりが上限超え）
+          if (rowI >= 0 && tableRow[j] >= 0) continue;
           const ey = (stopLat[j] - stopLat[i]) * M_PER_DEG;
           const ex = (stopLon[j] - stopLon[i]) * M_PER_DEG * cosLat;
           if (ex * ex + ey * ey > lim2) continue;
@@ -167,6 +205,7 @@ export function buildIndex(net: Network): EngineIndex {
     stationStops,
     stationIndex,
     activeCache: new Map(),
+    walkFromTable,
   };
 }
 

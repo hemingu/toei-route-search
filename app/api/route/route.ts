@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { loadNetwork } from "@/lib/data/network";
+import { loadWalkTable } from "@/lib/data/walk";
 import { buildIndex, type EngineIndex } from "@/lib/engine/index";
 import { applyRealtime, type RealtimeNetwork } from "@/lib/engine/realtime";
 import { search } from "@/lib/engine/search";
@@ -22,7 +23,7 @@ let cache: { net: Network; idx: EngineIndex } | null = null;
 function getEngine() {
   if (!cache) {
     const net = loadNetwork();
-    cache = { net, idx: buildIndex(net) };
+    cache = { net, idx: buildIndex(net, loadWalkTable()) };
   }
   return cache;
 }
