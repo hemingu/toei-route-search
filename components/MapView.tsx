@@ -46,6 +46,9 @@ export default function MapView({ from, to, itinerary, picking, onPick }: Props)
   const markersRef = useRef<maplibregl.Marker[]>([]);
   const pickingRef = useRef(picking);
   const onPickRef = useRef(onPick);
+  // 現在地への自動移動の判定用（出発地・目的地があればそちらの表示を優先する）
+  const hasPlacesRef = useRef(false);
+  hasPlacesRef.current = !!(from || to);
   useEffect(() => {
     pickingRef.current = picking;
     onPickRef.current = onPick;
@@ -61,6 +64,14 @@ export default function MapView({ from, to, itinerary, picking, onPick }: Props)
       container: containerRef.current,
       center: [139.75, 35.69],
       zoom: 11,
+      // 地図の操作ボタンの説明を日本語にする
+      locale: {
+        "GeolocateControl.FindMyLocation": "現在地を表示",
+        "GeolocateControl.LocationNotAvailable": "現在地を取得できません",
+        "NavigationControl.ZoomIn": "拡大",
+        "NavigationControl.ZoomOut": "縮小",
+        "AttributionControl.ToggleAttribution": "出典の表示を切り替え",
+      },
       style: {
         version: 8,
         sources: {
@@ -78,6 +89,27 @@ export default function MapView({ from, to, itinerary, picking, onPick }: Props)
     });
     mapRef.current = map;
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+    // 「現在地」ボタン：押すと現在地へ移動し、位置を点で表示する
+    const geo = new maplibregl.GeolocateControl({
+      positionOptions: { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
+      trackUserLocation: false,
+      showUserLocation: true,
+      fitBoundsOptions: { maxZoom: 15 },
+    });
+    map.addControl(geo, "top-right");
+    // すでに位置情報の利用が許可されていれば、開いたときに現在地へ移動する（許可を求めるポップアップは出さない）
+    map.once("load", () => {
+      try {
+        navigator.permissions
+          ?.query({ name: "geolocation" as PermissionName })
+          .then((st) => {
+            if (st.state === "granted" && !hasPlacesRef.current) geo.trigger();
+          })
+          .catch(() => {});
+      } catch {
+        /* Permissions API がないブラウザでは何もしない */
+      }
+    });
     map.on("load", () => {
       map.addSource(SRC, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       map.addLayer({
