@@ -17,6 +17,34 @@ export default function AboutPage() {
         本サービスは東京都交通局の公式サービスではありません。都営地下鉄・都営バス・都電荒川線・日暮里・舎人ライナーのみを利用した経路を探す、個人による非公式のサービスです。
       </p>
 
+      <h2>運営者・お問い合わせ</h2>
+      <ul>
+        <li>運営者：hemingu</li>
+        <li>
+          ご意見・不具合の報告：
+          <a href="https://github.com/hemingu/toei-route-search/issues" target="_blank" rel="noopener noreferrer">
+            GitHub の Issues
+          </a>
+          （GitHub アカウントが必要です）
+        </li>
+        <li>
+          X：
+          <a href="https://x.com/hemingu__" target="_blank" rel="noopener noreferrer">
+            @hemingu__
+          </a>
+        </li>
+        <li>
+          ソースコード：
+          <a href="https://github.com/hemingu/toei-route-search" target="_blank" rel="noopener noreferrer">
+            github.com/hemingu/toei-route-search
+          </a>
+          （MIT License）
+        </li>
+      </ul>
+      <p>
+        経路や時刻がおかしいと感じたときは、検索結果ページの URL（出発地・目的地・日時が含まれます）と、使う交通機関・徒歩の上限の設定を添えてお知らせください。
+      </p>
+
       <h2>データの出典</h2>
       <ul>
         <li>
@@ -44,7 +72,7 @@ export default function AboutPage() {
 
       <h2>免責事項</h2>
       <p>
-        本サービスで提供する情報は公共交通オープンデータセンターを通じて提供されたデータを利用していますが、その正確性・完全性・最新性を保証するものではありません。実際の運行状況とは異なる場合があります。本サービスの利用により生じた損害について一切の責任を負いません。本サービスに関するお問い合わせを東京都交通局および公共交通オープンデータ協議会に行わないでください。
+        本サービスで提供する情報は公共交通オープンデータセンターを通じて提供されたデータを利用していますが、その正確性・完全性・最新性を保証するものではありません。実際の運行状況とは異なる場合があります。本サービスの利用により生じた損害について一切の責任を負いません。本サービスに関するお問い合わせを東京都交通局および公共交通オープンデータ協議会に行わないでください（お問い合わせは上記の運営者の窓口へお願いします）。
       </p>
 
       <h2>経路の計算方法</h2>
