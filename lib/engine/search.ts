@@ -6,6 +6,7 @@ import {
   type Itinerary,
   type Leg,
   type LegPlace,
+  type NetPattern,
   type Network,
   type Place,
   type SearchRequest,
@@ -88,30 +89,64 @@ function toSec(date: string, time: string): number {
   return h * 3600 + m * 60;
 }
 
-/** 指定したラインの shape を、乗車・降車停留所に最も近い点で切り出す */
+/**
+ * パターンの各停留所を shape 上の点に対応づける（停留所の順番は逆転させない）。
+ * 循環系統のように同じ場所を 2 回通る場合でも、順番を守って全体の距離の和が最小になるよう割り当てる（DP）。
+ * shape・停留所が同じパターンは結果を使い回す。
+ */
+const shapeIndexCache = new WeakMap<NetPattern, Int32Array>();
+function alignShape(net: Network, pat: NetPattern, shape: [number, number][]): Int32Array {
+  const cached = shapeIndexCache.get(pat);
+  if (cached) return cached;
+  const n = pat.stops.length;
+  const m = shape.length;
+  const cos = Math.cos((shape[0][1] * Math.PI) / 180);
+  // cost[j]：直前の停留所までを j 以前の点に割り当てたときの最小コスト（累積最小）
+  let prevBest = new Float64Array(m); // k-1 行目の「j 以前での最小」
+  const choice = new Int32Array(n * m); // k 行目で j までの最小を与えた点
+  for (let k = 0; k < n; k++) {
+    const st = net.stops[pat.stops[k]];
+    const cur = new Float64Array(m);
+    let runMin = Infinity;
+    let runArg = 0;
+    for (let j = 0; j < m; j++) {
+      const dx = (shape[j][0] - st.lon) * cos;
+      const dy = shape[j][1] - st.lat;
+      const c = Math.sqrt(dx * dx + dy * dy) + (k === 0 ? 0 : prevBest[j]);
+      if (c < runMin) {
+        runMin = c;
+        runArg = j;
+      }
+      cur[j] = runMin;
+      choice[k * m + j] = runArg;
+    }
+    prevBest = cur;
+  }
+  // 復元：最後の停留所から、各行の「j 以前で最小を与えた点」をたどる
+  const idx = new Int32Array(n);
+  let j = m - 1;
+  for (let k = n - 1; k >= 0; k--) {
+    idx[k] = choice[k * m + j];
+    j = idx[k];
+  }
+  shapeIndexCache.set(pat, idx);
+  return idx;
+}
+
+/** パターンの shape を、乗車位置 board〜降車位置 alight の区間だけ切り出す */
 function sliceShape(
+  net: Network,
+  pat: NetPattern,
   shape: [number, number][],
+  board: number,
+  alight: number,
   a: [number, number],
   b: [number, number],
 ): [number, number][] | null {
-  const cos = Math.cos((a[1] * Math.PI) / 180);
-  const nearest = (p: [number, number], from: number) => {
-    let bi = from;
-    let bd = Infinity;
-    for (let i = from; i < shape.length; i++) {
-      const dx = (shape[i][0] - p[0]) * cos;
-      const dy = shape[i][1] - p[1];
-      const d = dx * dx + dy * dy;
-      if (d < bd) {
-        bd = d;
-        bi = i;
-      }
-    }
-    return bi;
-  };
   if (shape.length < 2) return null;
-  const i0 = nearest(a, 0);
-  const i1 = nearest(b, i0);
+  const idx = alignShape(net, pat, shape);
+  const i0 = idx[board];
+  const i1 = idx[alight];
   if (i1 <= i0) return null;
   return [a, ...shape.slice(i0 + 1, i1), b];
 }
@@ -215,7 +250,7 @@ class Searcher {
     const to = this.stopPlace(pat.stops[st.alight]);
     let geometry: [number, number][] | null = null;
     if (pat.shape !== undefined && net.shapes[pat.shape]) {
-      geometry = sliceShape(net.shapes[pat.shape], [from.lon, from.lat], [to.lon, to.lat]);
+      geometry = sliceShape(net, pat, net.shapes[pat.shape], st.board, st.alight, [from.lon, from.lat], [to.lon, to.lat]);
     }
     if (!geometry) {
       geometry = [];
