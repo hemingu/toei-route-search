@@ -77,10 +77,21 @@ export default function AboutPage() {
         を利用しています。
       </p>
 
+      <h2>住所検索</h2>
+      <p>
+        住所の検索には、国土交通省の
+        <a href="https://nlftp.mlit.go.jp/isj/" target="_blank" rel="noopener noreferrer">
+          位置参照情報
+        </a>
+        （「街区レベル位置参照情報 国土交通省」「大字・町丁目位置参照情報 国土交通省」、東京都、令和7年）を、都営交通の停留所の周辺に絞って加工して利用しています。
+        位置は街区（「〇番」）または町丁目の代表地点で、建物の位置とは異なります。入力した住所は本サービスのサーバー内で検索し、外部には送信しません。
+      </p>
+
       <h2>利用しているオープンソースソフトウェア</h2>
       <ul>
         <li>Next.js（MIT License）</li>
         <li>MapLibre GL JS（BSD-3-Clause License）</li>
+        <li>gtfs-realtime-bindings（Apache License 2.0）</li>
       </ul>
 
       <h2>アクセス解析</h2>

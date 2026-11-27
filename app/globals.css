@@ -332,6 +332,11 @@ a {
   border-color: #9a4b00;
 }
 
+.kind-badge.address {
+  color: #3d6b1f;
+  border-color: #3d6b1f;
+}
+
 @media (prefers-color-scheme: dark) {
   .kind-badge.rail {
     color: #8ab8ff;
@@ -340,6 +345,10 @@ a {
   .kind-badge.bus {
     color: #ffb36b;
     border-color: #ffb36b;
+  }
+  .kind-badge.address {
+    color: #a6d98a;
+    border-color: #a6d98a;
   }
 }
 

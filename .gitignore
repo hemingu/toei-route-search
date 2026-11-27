@@ -43,5 +43,6 @@ next-env.d.ts
 # generated data
 .cache/
 data/network.json.gz
+data/address.json.gz
 public/stations.json
 public/maplibre-gl-worker.mjs

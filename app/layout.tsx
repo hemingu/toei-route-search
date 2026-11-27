@@ -19,7 +19,7 @@ export default function RootLayout({
         <footer className="site-footer">
           <p>
             データ出典：東京都交通局・公共交通オープンデータ協議会（CC BY 4.0）／
-            地図：地理院タイル／ <Link href="/about">このサービスについて</Link>
+            地図：地理院タイル／住所：位置参照情報（国土交通省）／ <Link href="/about">このサービスについて</Link>
           </p>
           <p>本サービスは東京都交通局の公式サービスではありません</p>
         </footer>
