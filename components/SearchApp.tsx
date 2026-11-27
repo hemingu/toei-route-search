@@ -214,6 +214,23 @@ export default function SearchApp() {
     void runSearch(from, to, date, time, settings);
   };
 
+  // 入力と結果を消して初期状態に戻す（使う交通機関・徒歩の上限などの保存設定はそのまま）
+  const clearAll = () => {
+    const n = nowJst();
+    setFrom(EMPTY);
+    setTo(EMPTY);
+    setDateTime(`${n.date}T${n.time}`);
+    setPicking(null);
+    setError("");
+    setResult(null);
+    setSelected(0);
+    try {
+      window.history.replaceState(null, "", mock.current ? "/?mock=1" : "/");
+    } catch {
+      /* 無視 */
+    }
+  };
+
   const swap = () => {
     setFrom(to);
     setTo(from);
@@ -333,9 +350,14 @@ export default function SearchApp() {
             </p>
           </div>
 
-          <button type="submit" className="btn primary large" disabled={loading}>
-            {loading ? "検索中…" : "検索"}
-          </button>
+          <div className="submit-row">
+            <button type="submit" className="btn primary large" disabled={loading}>
+              {loading ? "検索中…" : "検索"}
+            </button>
+            <button type="button" className="btn large" onClick={clearAll}>
+              クリア
+            </button>
+          </div>
         </form>
 
         <section className="panel results" aria-live="polite" aria-label="検索結果">

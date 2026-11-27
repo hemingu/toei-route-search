@@ -873,3 +873,15 @@ a {
   color: var(--delay);
   font-weight: 700;
 }
+
+/* 検索・クリアボタン */
+.submit-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.submit-row .btn.large:not(.primary) {
+  width: auto;
+  padding-inline: 18px;
+}
