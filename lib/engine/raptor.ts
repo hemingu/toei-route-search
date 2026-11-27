@@ -114,6 +114,28 @@ export function raptor(net: Network, idx: EngineIndex, q: RaptorQuery): RaptorRe
   }
 
   const arrivals: RaptorArrival[] = [];
+  const pathCache = new Map<number, { source: number; steps: Step[] }>();
+  const buildPath = (round: number, stop: number): { source: number; steps: Step[] } => {
+    const steps: Step[] = [];
+    let k = round;
+    let s = stop;
+    for (let guard = 0; guard < 1000; guard++) {
+      const i = k * N + s;
+      const t = pType[i];
+      if (t === T_SRC || t === T_NONE) break;
+      if (t === T_TRANSIT) {
+        const pat = pA[i];
+        steps.push({ kind: "transit", pattern: pat, trip: pB[i], board: pC[i], alight: pD[i] >> 1, off: pD[i] & 1 });
+        s = net.patterns[pat].stops[pC[i]];
+        k--;
+      } else {
+        steps.push({ kind: t === T_WALK ? "walk" : "station", from: pA[i], to: s, dist: pB[i], dur: pC[i] });
+        s = pA[i];
+      }
+    }
+    steps.reverse();
+    return { source: s, steps };
+  };
   const qpos = new Int32Array(net.patterns.length).fill(INF);
 
   for (let k = 1; k <= R; k++) {
@@ -181,6 +203,25 @@ export function raptor(net: Network, idx: EngineIndex, q: RaptorQuery): RaptorRe
       }
     }
 
+    // このラウンドの目的地到着。目的地への徒歩は「乗り物を降りた停留所」からだけ認める
+    // （徒歩乗換や駅構内乗換のあとに目的地への徒歩を続けると、最寄り停留所までの徒歩上限を超えてしまうため）
+    let rb: RaptorArrival | null = null;
+    for (const t of q.targets) {
+      if (pType[base + t.stop] !== T_TRANSIT) continue;
+      const a = tau[base + t.stop];
+      if (a >= INF) continue;
+      const total = a + t.cost;
+      if (!rb || total < rb.arrival || (total === rb.arrival && t.cost < rb.egress)) {
+        rb = { round: k, stop: t.stop, arrival: total, egress: t.cost };
+      }
+    }
+    if (rb && rb.arrival < targetBest) {
+      targetBest = rb.arrival;
+      arrivals.push(rb);
+      // この後の乗換処理で同じ停留所のラベルが上書きされても復元できるよう、経路を今のうちに確定しておく
+      pathCache.set(k * N + rb.stop, buildPath(k, rb.stop));
+    }
+
     // 乗換（徒歩・駅構内）。直前が乗車で着いた停留所からのみ
     for (const p of transitList) {
       if (pType[base + p] !== T_TRANSIT) continue;
@@ -224,58 +265,13 @@ export function raptor(net: Network, idx: EngineIndex, q: RaptorQuery): RaptorRe
       }
     }
 
-    // このラウンドの目的地到着
-    let rb: RaptorArrival | null = null;
-    for (const t of q.targets) {
-      const a = tau[base + t.stop];
-      if (a >= INF) continue;
-      const total = a + t.cost;
-      if (!rb || total < rb.arrival || (total === rb.arrival && t.cost < rb.egress)) {
-        rb = { round: k, stop: t.stop, arrival: total, egress: t.cost };
-      }
-    }
-    if (rb && rb.arrival < targetBest) {
-      targetBest = rb.arrival;
-      arrivals.push(rb);
-    }
     marked = next;
   }
 
   return {
     arrivals,
     path(round: number, stop: number) {
-      const steps: Step[] = [];
-      let k = round;
-      let s = stop;
-      for (let guard = 0; guard < 1000; guard++) {
-        const i = k * N + s;
-        const t = pType[i];
-        if (t === T_SRC || t === T_NONE) break;
-        if (t === T_TRANSIT) {
-          const pat = pA[i];
-          steps.push({
-            kind: "transit",
-            pattern: pat,
-            trip: pB[i],
-            board: pC[i],
-            alight: pD[i] >> 1,
-            off: pD[i] & 1,
-          });
-          s = net.patterns[pat].stops[pC[i]];
-          k--;
-        } else {
-          steps.push({
-            kind: t === T_WALK ? "walk" : "station",
-            from: pA[i],
-            to: s,
-            dist: pB[i],
-            dur: pC[i],
-          });
-          s = pA[i];
-        }
-      }
-      steps.reverse();
-      return { source: s, steps };
+      return pathCache.get(round * N + stop) ?? buildPath(round, stop);
     },
   };
 }
