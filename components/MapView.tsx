@@ -39,6 +39,9 @@ function dotEl(): HTMLElement {
   return el;
 }
 
+/** 現在地を表示・追従するときの拡大率 */
+const FOLLOW_ZOOM = 15;
+
 export default function MapView({ from, to, itinerary, picking, onPick }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -89,21 +92,37 @@ export default function MapView({ from, to, itinerary, picking, onPick }: Props)
     });
     mapRef.current = map;
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
-    // 「現在地」ボタン：押すと現在地へ移動し、位置を点で表示する
+    // 「現在地」ボタン：押すと現在地を表示し、移動に合わせて地図が追従する（カーナビの現在地ボタンと同じ）。
+    // 地図を指で動かしたり、検索結果に合わせて地図が動いたりすると追従は止まり（現在地の点は残る）、もう一度押すと再開する。
     const geo = new maplibregl.GeolocateControl({
-      positionOptions: { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
-      trackUserLocation: false,
+      positionOptions: { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 },
+      trackUserLocation: true,
       showUserLocation: true,
-      fitBoundsOptions: { maxZoom: 15 },
+      // 追従中は利用者が選んだ拡大率を保つ（位置が更新されるたびに拡大率を変えない）
+      zoomToUserAccuracy: false,
     });
     map.addControl(geo, "top-right");
-    // すでに位置情報の利用が許可されていれば、開いたときに現在地へ移動する（許可を求めるポップアップは出さない）
+    // 追従を始めるとき、広域表示のままなら街の様子がわかる拡大率にする。
+    // geolocateSource を付けて、この移動で追従が止まらないようにする
+    geo.on("trackuserlocationstart", () => {
+      if (map.getZoom() < FOLLOW_ZOOM) map.jumpTo({ zoom: FOLLOW_ZOOM }, { geolocateSource: true });
+    });
+    // すでに位置情報の利用が許可されていれば、開いたときに現在地へ 1 回だけ移動する。
+    // 許可を求めるポップアップは出さず、電池を使い続ける追従も自動では始めない
     map.once("load", () => {
       try {
         navigator.permissions
           ?.query({ name: "geolocation" as PermissionName })
           .then((st) => {
-            if (st.state === "granted" && !hasPlacesRef.current) geo.trigger();
+            if (st.state !== "granted" || hasPlacesRef.current) return;
+            navigator.geolocation.getCurrentPosition(
+              (pos) => {
+                if (hasPlacesRef.current) return;
+                map.flyTo({ center: [pos.coords.longitude, pos.coords.latitude], zoom: FOLLOW_ZOOM, duration: 800 });
+              },
+              () => {},
+              { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 },
+            );
           })
           .catch(() => {});
       } catch {
