@@ -50,8 +50,9 @@ function placeFromParams(k: "f" | "t", q: URLSearchParams): PlaceValue {
 export default function SearchApp() {
   const [from, setFrom] = useState<PlaceValue>(EMPTY);
   const [to, setTo] = useState<PlaceValue>(EMPTY);
-  const [date, setDate] = useState("");
-  const [time, setTime] = useState("");
+  // 日時は datetime-local の値（"YYYY-MM-DDTHH:MM"）で持ち、検索時に日付と時刻へ分ける
+  const [dateTime, setDateTime] = useState("");
+  const [date, time] = dateTime ? dateTime.split("T") : ["", ""];
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [stations, setStations] = useState<StationSummary[]>([]);
   const [picking, setPicking] = useState<"from" | "to" | null>(null);
@@ -63,29 +64,19 @@ export default function SearchApp() {
   const mock = useRef(false);
   const autoSearched = useRef(false);
 
-  // 初期化：localStorage → URL クエリの順に反映
+  // 初期化：使う交通機関・徒歩の上限・リアルタイム反映はブラウザの保存値だけを使う。
+  // URL（共有リンク）には出発地・目的地・日時・出発/到着・検索タイプだけを載せ、保存値を上書きしない。
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     mock.current = q.get("mock") === "1";
     const base = loadSettings();
-    const modesParam = q.get("modes");
-    const fromUrl = sanitize({
-      timeType: q.get("tt") ?? base.timeType,
-      mode: q.get("m") ?? base.mode,
-      modes: modesParam ? modesParam.split(",") : base.modes,
-      walk: {
-        type: q.get("wt") ?? base.walk.type,
-        timeValue: q.has("wm") ? Number(q.get("wm")) : base.walk.timeValue,
-        distanceValue: q.has("wd") ? Number(q.get("wd")) : base.walk.distanceValue,
-        walkSpeed: q.has("ws") ? Number(q.get("ws")) : base.walk.walkSpeed,
-        accessLimit: q.has("al") ? Number(q.get("al")) : base.walk.accessLimit,
-      },
-      realtime: q.has("rt") ? q.get("rt") !== "0" : base.realtime,
-    });
+    const merged = sanitize({ ...base, timeType: q.get("tt") ?? base.timeType, mode: q.get("m") ?? base.mode });
     const now = nowJst();
-    setSettings(fromUrl);
-    setDate(q.get("d") || now.date);
-    setTime(q.get("t") || now.time);
+    setSettings(merged);
+    const d = q.get("d");
+    const t = q.get("t");
+    const validUrlDate = d && t && /^\d{4}-\d{2}-\d{2}$/.test(d) && /^\d{1,2}:\d{2}$/.test(t);
+    setDateTime(validUrlDate ? `${d}T${t.padStart(5, "0")}` : `${now.date}T${now.time}`);
     setFrom(placeFromParams("f", q));
     setTo(placeFromParams("t", q));
     setHydrated(true);
@@ -152,7 +143,7 @@ export default function SearchApp() {
         return;
       }
       if (!d || !tm) {
-        setError("日付と時刻を入力してください。");
+        setError("日時を入力してください。");
         return;
       }
       const w = s.walk;
@@ -179,13 +170,6 @@ export default function SearchApp() {
         q.set("t", tm);
         q.set("tt", s.timeType);
         q.set("m", s.mode);
-        q.set("modes", s.modes.join(","));
-        q.set("wt", w.type);
-        q.set("wm", String(w.timeValue));
-        q.set("wd", String(w.distanceValue));
-        q.set("ws", String(w.walkSpeed));
-        q.set("al", String(w.accessLimit));
-        if (!s.realtime) q.set("rt", "0");
         if (mock.current) q.set("mock", "1");
         window.history.replaceState(null, "", `?${q.toString()}`);
       } catch {
@@ -293,10 +277,25 @@ export default function SearchApp() {
                 </button>
               ))}
             </div>
-            <label className="sr-only" htmlFor="date">日付</label>
-            <input id="date" type="date" className="text-input" value={date} onChange={(e) => setDate(e.target.value)} required />
-            <label className="sr-only" htmlFor="time">時刻</label>
-            <input id="time" type="time" className="text-input" value={time} onChange={(e) => setTime(e.target.value)} required />
+            <label className="sr-only" htmlFor="datetime">日時</label>
+            <input
+              id="datetime"
+              type="datetime-local"
+              className="text-input"
+              value={dateTime}
+              onChange={(e) => setDateTime(e.target.value)}
+              required
+            />
+            <button
+              type="button"
+              className="btn small"
+              onClick={() => {
+                const n = nowJst();
+                setDateTime(`${n.date}T${n.time}`);
+              }}
+            >
+              現在時刻
+            </button>
           </div>
 
           <fieldset className="fieldset">

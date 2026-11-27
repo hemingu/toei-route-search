@@ -354,19 +354,21 @@ a {
 
 .datetime {
   display: grid;
-  grid-template-columns: auto 1fr 1fr;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 8px;
   align-items: center;
   margin-top: 14px;
 }
 
-@media (max-width: 480px) {
-  .datetime {
-    grid-template-columns: 1fr 1fr;
-  }
-  .datetime .segmented {
-    grid-column: 1 / -1;
-  }
+/* 1 段目：出発/到着・現在時刻ボタン、2 段目：日時入力（幅いっぱい） */
+.datetime input[type="datetime-local"] {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
+.datetime > .btn {
+  grid-column: 3;
+  grid-row: 1;
 }
 
 .segmented {
