@@ -45,5 +45,6 @@ next-env.d.ts
 data/network.json.gz
 data/address.json.gz
 data/walk.json.gz
+data/walkgraph.bin.gz
 public/stations.json
 public/maplibre-gl-worker.mjs
