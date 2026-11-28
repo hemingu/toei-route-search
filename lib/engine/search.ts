@@ -307,10 +307,60 @@ class Searcher {
     };
   }
 
+  /**
+   * 無駄な乗換をなくす：乗っている便がそのまま次の便の降車停留所まで行くなら、乗り換えずに乗り続ける。
+   * （遅れている便から後続の便に乗り換えると時刻表の上では早く着く、といった経路を避ける。到着は遅くなることがある）
+   * 乗り続けたせいで、その先の便に間に合わなくなる場合はまとめない。
+   */
+  private stayOnBoard(input: Step[]): Step[] {
+    const { net } = this;
+    type Ride = Extract<Step, { kind: "transit" }>;
+    const timeOf = (r: Ride, pos: number, dep: boolean) =>
+      net.patterns[r.pattern].trips[r.trip].times[2 * pos + (dep ? 1 : 0)] - DAY * r.off;
+    /** 時刻 t に着いてから rest をたどれるか */
+    const feasible = (t: number, rest: Step[]) => {
+      for (const st of rest) {
+        if (st.kind !== "transit") t += st.dur;
+        else {
+          if (timeOf(st, st.board, true) < t) return false;
+          t = timeOf(st, st.alight, false);
+        }
+      }
+      return true;
+    };
+    let steps = input;
+    for (let i = 0; i < steps.length; i++) {
+      const a = steps[i];
+      if (a.kind !== "transit") continue;
+      // a のあとの乗車を、遠い方から順に「a に乗り続けて行けるか」調べる
+      for (let j = steps.length - 1; j > i; j--) {
+        const b = steps[j];
+        if (b.kind !== "transit") continue;
+        const target = net.patterns[b.pattern].stops[b.alight];
+        const pa = net.patterns[a.pattern];
+        let p = -1;
+        for (let q = a.alight + 1; q < pa.stops.length; q++) {
+          if (pa.stops[q] === target) {
+            p = q;
+            break;
+          }
+        }
+        if (p < 0) continue;
+        const merged: Ride = { ...a, alight: p };
+        const rest = steps.slice(j + 1);
+        if (!feasible(timeOf(merged, p, false), rest)) continue;
+        steps = [...steps.slice(0, i), merged, ...rest];
+        break;
+      }
+    }
+    return steps;
+  }
+
   /** RAPTOR の結果から Itinerary を組み立てる */
   build(res: RaptorResult, a: RaptorArrival): Itinerary {
     const { net } = this;
-    const { source, steps } = res.path(a.round, a.stop);
+    const { source, steps: raw } = res.path(a.round, a.stop);
+    const steps = this.stayOnBoard(raw);
     const firstTransit = steps.findIndex((s) => s.kind === "transit");
     let pre = 0;
     for (let i = 0; i < firstTransit; i++) pre += (steps[i] as Extract<Step, { kind: "walk" | "station" }>).dur;
