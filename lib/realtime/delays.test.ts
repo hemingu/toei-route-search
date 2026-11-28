@@ -106,6 +106,41 @@ describe("busTrips", () => {
     expect(r[0].date).toBe("20261127");
     expect(r[0].delay).toBe(180);
   });
+
+  describe("大きな遅延", () => {
+    const always = { id: "all", days: [1, 1, 1, 1, 1, 1, 1], start: "20200101", end: "20991231", added: [], removed: [] };
+    /** Y1（10:00 発）に加えて、offsets 秒後に出る同じ系統の便を足す */
+    const withTrips = (offsets: number[]) => {
+      const net = mkNet();
+      net.services = [always];
+      const p = net.patterns[1];
+      for (const o of offsets) {
+        const b = 36000 + o;
+        p.trips.push({ id: `B:Y${o}`, service: 0, times: [b, b, b + 600, b + 660, b + 1200, b + 1200] });
+      }
+      return net;
+    };
+    const stoppedAt2 = (net: Network, delay: number) => {
+      const ts = MID + 36600 + delay;
+      return busTrips(net, bus({ currentStopSequence: 2, currentStatus: 1, timestamp: ts }), ts);
+    };
+
+    it("ほかの便では説明がつかない 30 分遅れは反映する", () => {
+      expect(stoppedAt2(withTrips([]), 1800)[0]).toMatchObject({ delay: 1800 });
+      // 次の便が 60 分後なら、30 分遅れを次の便の 30 分早着とは取り違えない
+      expect(stoppedAt2(withTrips([3600]), 1800)[0]).toMatchObject({ delay: 1800 });
+    });
+    it("別の便の時刻でも説明がつく 30 分遅れは、便 ID の割り当て間違いを疑って反映しない", () => {
+      // 25 分後の便なら 5 分遅れとも読める
+      expect(stoppedAt2(withTrips([1500]), 1800)).toEqual([]);
+    });
+    it("20 分以下なら別の便で説明がついても反映する", () => {
+      expect(stoppedAt2(withTrips([900]), 1080)[0]).toMatchObject({ delay: 1080 });
+    });
+    it("60 分を超える推定は反映しない", () => {
+      expect(stoppedAt2(withTrips([]), 3700)).toEqual([]);
+    });
+  });
 });
 
 describe("parseAlerts", () => {

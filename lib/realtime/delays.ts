@@ -1,14 +1,19 @@
 // GTFS-RT のデコード結果から TripRealtime / RealtimeAlert を作る純関数群
 import type { Network, RealtimeAlert, TripRealtime } from "../types";
+import { activeServices } from "../engine/calendar";
 
 /** 遅延がこの秒数未満の便は出力しない */
 export const MIN_DELAY = 60;
 const MAX_DELAY = 3 * 3600;
 /**
- * バスの推定遅延の上限。実データで、同じ系統の全車両が一律に約 30 分遅れと推定される例があった
- * （便 ID の割り当てずれの疑い）。これを超える推定は信頼できないとして反映しない（時刻表どおり扱う）。
+ * バスの推定遅延がこれを超えるときは、便 ID の割り当て間違いを疑って確かめる。
+ * 実データで、同じ系統の全車両が一律に約 30 分遅れと推定された例があった。
  */
-export const BUS_MAX_TRUSTED_DELAY = 20 * 60;
+export const BUS_SUSPICIOUS_DELAY = 20 * 60;
+/** 疑わしい遅延でも、同じ系統の別の便の時刻表でこの秒数以内のずれに収まるなら、割り当て間違いとみなして反映しない */
+export const BUS_OTHER_TRIP_MATCH = 10 * 60;
+/** バスの推定遅延の上限（これを超える推定は反映しない） */
+export const BUS_MAX_DELAY = 60 * 60;
 const JST = 9 * 3600;
 const STOPPED_AT = 1;
 const CANCELED = 3;
@@ -150,6 +155,7 @@ export function busTrips(net: Network, vehicles: FeedLike, nowSec: number): Trip
   const lk = tripLookup(net);
   const out: TripRealtime[] = [];
   const todayMid = Math.floor((nowSec + JST) / 86400) * 86400 - JST;
+  const activeCache = new Map<string, Uint8Array>();
   for (const e of vehicles.entity ?? []) {
     const v = e.vehicle;
     const rawId = v?.trip?.tripId;
@@ -173,29 +179,43 @@ export function busTrips(net: Network, vehicles: FeedLike, nowSec: number): Trip
     }
     if (k < 0) k = seqPos;
     if (k < 0 || k >= n) continue;
-    let expected: number;
-    if (v.currentStatus === STOPPED_AT) {
-      expected = times[2 * k];
-    } else if (k === 0) {
-      expected = times[0];
-    } else {
+    // 停留所 k の手前のどこまで進んだか（0〜1）。停車中・始発は 1 扱い
+    let f = 1;
+    const stoppedOrFirst = v.currentStatus === STOPPED_AT || k === 0;
+    if (!stoppedOrFirst) {
       const a = net.stops[pat.stops[k - 1]], b = net.stops[pat.stops[k]];
       const lat = v.position?.latitude, lon = v.position?.longitude;
       const seg = haversine(a.lat, a.lon, b.lat, b.lon);
-      let f = 1;
       if (lat != null && lon != null && seg > 0) {
         f = Math.min(1, Math.max(0, haversine(a.lat, a.lon, lat, lon) / seg));
       }
-      const dep = times[2 * (k - 1) + 1];
-      expected = dep + f * (times[2 * k] - dep);
     }
+    // その便の時刻表で、今の位置にいるはずの時刻（サービス日の 0 時からの秒）
+    const expectedOf = (t: number[]) => {
+      if (stoppedOrFirst) return t[2 * k];
+      const dep = t[2 * (k - 1) + 1];
+      return dep + f * (t[2 * k] - dep);
+    };
+    const expected = expectedOf(times);
     // サービス日：今日と昨日のうち時刻が合う方
     const mid = Math.abs(expected + todayMid - ts) <= Math.abs(expected + todayMid - 86400 - ts)
       ? todayMid
       : todayMid - 86400;
     const delay = clampDelay(ts - (expected + mid));
-    if (delay < MIN_DELAY || delay > BUS_MAX_TRUSTED_DELAY) continue;
-    out.push({ tripId, date: dateOf(mid), delay, fromPos: k, source: "bus" });
+    if (delay < MIN_DELAY || delay > BUS_MAX_DELAY) continue;
+    const date = dateOf(mid);
+    if (delay > BUS_SUSPICIOUS_DELAY) {
+      // 同じ系統（パターン）でその日に運行する別の便の時刻表で今の位置を説明できるなら、
+      // 便 ID の割り当て間違いの可能性があるので反映しない（運行間隔より長い遅延は位置だけでは区別できない）
+      let act = activeCache.get(date);
+      if (!act) activeCache.set(date, (act = activeServices(net, date)));
+      const sec = ts - mid;
+      const ambiguous = pat.trips.some(
+        (t, ti) => ti !== ref.ti && act[t.service] && Math.abs(sec - expectedOf(t.times)) <= BUS_OTHER_TRIP_MATCH,
+      );
+      if (ambiguous) continue;
+    }
+    out.push({ tripId, date, delay, fromPos: k, source: "bus" });
   }
   return out;
 }
