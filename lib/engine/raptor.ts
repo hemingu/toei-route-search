@@ -195,7 +195,8 @@ export function raptor(net: Network, idx: EngineIndex, q: RaptorQuery): RaptorRe
         let bkind = 0;
         for (let pos = startPos; pos < n; pos++) {
           const s = stops[pos];
-          if (ti >= 0) {
+          // 乗った停留所と同じ駅・停留所グループで降りる乗車は認めない（のりばの間を移動するだけの乗車など）
+          if (ti >= 0 && idx.stopGroup[s] !== idx.stopGroup[stops[bpos]]) {
             const arr = trips[ti].times[2 * pos] + shift;
             if (arr < bestT[s] && arr + minCost < targetBest) {
               bestT[s] = arr;

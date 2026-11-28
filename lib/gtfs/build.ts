@@ -20,6 +20,8 @@ const DEFAULT_COLORS: Record<Mode, string> = {
 };
 const DEFAULT_TEXT = "#FFFFFF";
 const SAME_STATION_METERS = 500;
+/** 名前の末尾の（…）だけが違うバス停を同じ停留所とみなす距離 */
+const SAME_BUS_STOP_METERS = 300;
 
 const r6 = (n: number) => Number(n.toFixed(6));
 const r5 = (n: number) => Number(n.toFixed(5));
@@ -295,6 +297,55 @@ export function buildNetwork(rail: GtfsFeed, bus: GtfsFeed): Network {
     }
   }
 
+  // ---- 同じ停留所の別のりば（バス）----
+  // 「池袋駅東口」と「池袋駅東口（⑩のりば）」、「新木場駅前（構内）」と「新木場駅前（明治通り）」のように、
+  // 末尾の（…）を除いた名前が同じで別の親停留所になっているものを、近く（SAME_BUS_STOP_METERS 以内）にあれば
+  // 同じ停留所グループにまとめる（名前が完全に同じで親停留所が別のものも含む）。
+  // まとめないと、のりばの間を 0 分で走るバスに「乗り換える」経路が出ることがある。
+  // 読みで区別している同名の別の場所（千石一丁目（文京区）と（江東区）など）は遠いのでまとめない
+  const mergedName = new Map<string, string>(); // まとめたグループの表示名（末尾の（…）を除いた名前）
+  {
+    const groupOf = new Map<string, { name: string; pts: { lat: number; lon: number }[] }>();
+    for (const s of stops) {
+      if (s.mode !== "bus") continue;
+      const g = groupOf.get(s.stationKey);
+      if (g) g.pts.push({ lat: s.lat, lon: s.lon });
+      else groupOf.set(s.stationKey, { name: parentName.get(s.stationKey.slice(2)) ?? s.name, pts: [{ lat: s.lat, lon: s.lon }] });
+    }
+    // 2 つのグループで最も近いのりばどうしの距離（大きなターミナルはのりばが広く散らばっているため）
+    const near = (a: { lat: number; lon: number }[], b: { lat: number; lon: number }[]) =>
+      a.some((p) => b.some((q) => distM(p.lat, p.lon, q.lat, q.lon) <= SAME_BUS_STOP_METERS));
+    const baseName = (n: string) => n.replace(/[（(].*[）)]$/, "");
+    const byBase = new Map<string, string[]>();
+    for (const [key, g] of groupOf) {
+      const b = baseName(g.name);
+      const a = byBase.get(b);
+      if (a) a.push(key);
+      else byBase.set(b, [key]);
+    }
+    const remap = new Map<string, string>();
+    for (const keys of byBase.values()) {
+      // 名前の短い（括弧のない）グループを代表にして、近いものをまとめる（代表のキーは変わらない）
+      keys.sort((x, y) => groupOf.get(x)!.name.length - groupOf.get(y)!.name.length);
+      for (let i = 0; i < keys.length; i++) {
+        if (remap.has(keys[i])) continue;
+        const a = groupOf.get(keys[i])!;
+        for (let j = i + 1; j < keys.length; j++) {
+          if (remap.has(keys[j])) continue;
+          const b = groupOf.get(keys[j])!;
+          if (near(a.pts, b.pts)) {
+            remap.set(keys[j], keys[i]);
+            mergedName.set(keys[i], baseName(a.name));
+          }
+        }
+      }
+    }
+    for (const s of stops) {
+      const to = remap.get(s.stationKey);
+      if (to) s.stationKey = to;
+    }
+  }
+
   // ---- stations ----
   const stationMap = new Map<string, number[]>();
   stops.forEach((s, i) => {
@@ -313,7 +364,10 @@ export function buildNetwork(rail: GtfsFeed, bus: GtfsFeed): Network {
       kind === "rail" ? names.join("／") : names.slice(0, 4).join("／") + (names.length > 4 ? " ほか" : "");
     const lat = idxs.reduce((a, i) => a + stops[i].lat, 0) / idxs.length;
     const lon = idxs.reduce((a, i) => a + stops[i].lon, 0) / idxs.length;
-    const name = kind === "bus" ? (parentName.get(key.slice(2)) ?? stops[idxs[0]].name) : stops[idxs[0]].name;
+    const name =
+      kind === "bus"
+        ? (mergedName.get(key) ?? parentName.get(key.slice(2)) ?? stops[idxs[0]].name)
+        : stops[idxs[0]].name;
     stations.push({ key, name, kind, modes, lat: r6(lat), lon: r6(lon), stops: idxs, detail });
   }
 

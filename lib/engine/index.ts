@@ -26,6 +26,8 @@ export interface EngineIndex {
   /** パターンごとの ALL_MODES インデックス */
   patternMode: Uint8Array;
   stationStops: Map<string, number[]>;
+  /** 停留所 → 駅グループの番号（同じ番号なら同じ駅・停留所グループ） */
+  stopGroup: Int32Array;
   stationIndex: Map<string, number>;
   activeCache: Map<string, Uint8Array>;
   /** 徒歩乗換に OSM の道のりを使った停留所の数（0 なら全て見積もり） */
@@ -78,6 +80,14 @@ export function buildIndex(net: Network, walk?: WalkTable | null): EngineIndex {
     if (l) l.push(i);
     else stationStops.set(s.stationKey, [i]);
   });
+  const stopGroup = new Int32Array(n);
+  {
+    let g = 0;
+    for (const members of stationStops.values()) {
+      for (const i of members) stopGroup[i] = g;
+      g++;
+    }
+  }
   const stationIndex = new Map<string, number>();
   net.stations.forEach((s, i) => stationIndex.set(s.key, i));
 
@@ -203,6 +213,7 @@ export function buildIndex(net: Network, walk?: WalkTable | null): EngineIndex {
     sTime: Int32Array.from(sTimeL),
     patternMode,
     stationStops,
+    stopGroup,
     stationIndex,
     activeCache: new Map(),
     walkFromTable,

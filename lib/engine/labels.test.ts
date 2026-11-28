@@ -45,3 +45,35 @@ describe("ラベルの種類", () => {
     expect(it0.arrival).toBe(8 * 3600 + 30 * 60);
   });
 });
+
+describe("同じ停留所グループの中だけの乗車", () => {
+  // X1 と X2 は同じ停留所グループ（別のりば）。X1→X2 を 0 分で走るバスに乗ると目的地に近い X2 に出られるが、
+  // のりばの間を移動するだけの乗車は認めない（X1 から目的地へ歩く）
+  const net2 = makeNetwork({
+    stops: [
+      { name: "A", lat: BASE_LAT, lon: BASE_LON },
+      { name: "X1", lat: BASE_LAT + 0.02, lon: BASE_LON, key: "X" },
+      { name: "X2", lat: BASE_LAT + 0.02, lon: lonOffset(400), key: "X" },
+    ],
+    patterns: [
+      { stops: [0, 1], mode: "bus", trips: [{ times: ["08:00", "08:20"] }] },
+      { stops: [1, 2], mode: "bus", trips: [{ times: ["08:22", "08:22"] }] },
+    ],
+  });
+  const idx2 = buildIndex(net2);
+
+  it("乗った停留所と同じグループで降りる乗車はしない", () => {
+    const r = search(
+      net2,
+      idx2,
+      baseRequest({
+        from: { type: "station", key: net2.stops[0].stationKey, name: "A" },
+        to: { type: "point", lat: BASE_LAT + 0.02, lon: lonOffset(410), name: "目的地" },
+        time: "07:55",
+        accessLimit: 1000,
+      }),
+    );
+    const rides = r.itineraries[0].legs.filter((l) => l.type === "transit").map((l) => `${l.from.name}>${l.to.name}`);
+    expect(rides).toEqual(["A>X1"]);
+  });
+});

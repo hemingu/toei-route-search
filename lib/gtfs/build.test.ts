@@ -232,3 +232,41 @@ describe("buildNetwork", () => {
     expect(net.feeds[0].version).toBe("v1");
   });
 });
+
+describe("同じ停留所の別のりば（バス）", () => {
+  // 池袋駅東口 と 池袋駅東口（⑩のりば）：近いのでまとめる。千石一丁目 の読み違い（遠い別の場所）はまとめない
+  const bus = empty();
+  bus.routes = [{ route_id: "r", route_short_name: "草６４", route_color: "", route_text_color: "" }];
+  bus.stops = [
+    { ...stop("P1", "池袋駅東口", 35.7302, 139.713), location_type: "1" },
+    stop("P1-01", "池袋駅東口", 35.7302, 139.713, { parent_station: "P1" }),
+    { ...stop("P2", "池袋駅東口（⑩のりば）", 35.7315, 139.7141), location_type: "1" },
+    stop("P2-01", "池袋駅東口（⑩のりば）", 35.7315, 139.7141, { parent_station: "P2" }),
+    { ...stop("S1", "千石一丁目(せんごくいっちょうめ（ぶんきょうく）)", 35.73, 139.745), location_type: "1" },
+    stop("S1-01", "千石一丁目(せんごくいっちょうめ（ぶんきょうく）)", 35.73, 139.745, { parent_station: "S1" }),
+    { ...stop("S2", "千石一丁目(せんごくいっちょうめ（こうとうく）)", 35.68, 139.81), location_type: "1" },
+    stop("S2-01", "千石一丁目(せんごくいっちょうめ（こうとうく）)", 35.68, 139.81, { parent_station: "S2" }),
+  ];
+  bus.trips = [{ route_id: "r", service_id: "01", trip_id: "t", trip_headsign: "", shape_id: "" }];
+  bus.stop_times = [
+    st("t", 1, "09:00:00", "09:00:00", "P1-01"),
+    st("t", 2, "09:00:00", "09:00:00", "P2-01"),
+    st("t", 3, "09:10:00", "09:10:00", "S1-01"),
+    st("t", 4, "09:30:00", "09:30:00", "S2-01"),
+  ];
+  bus.calendar = [cal("01")];
+  const net = buildNetwork(empty(), bus);
+  const key = (id: string) => net.stops.find((s) => s.id === id)!.stationKey;
+
+  it("末尾の（…）だけが違う近くの停留所を 1 つの停留所グループにまとめ、括弧のない方の名前とキーを使う", () => {
+    expect(key("B:P2-01")).toBe("B:P1");
+    const g = net.stations.find((s) => s.key === "B:P1")!;
+    expect(g.name).toBe("池袋駅東口");
+    expect(g.stops).toHaveLength(2);
+    expect(net.stations.some((s) => s.key === "B:P2")).toBe(false);
+  });
+
+  it("同じ名前でも遠い別の場所はまとめない", () => {
+    expect(key("B:S1-01")).not.toBe(key("B:S2-01"));
+  });
+});
