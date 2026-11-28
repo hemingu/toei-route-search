@@ -119,11 +119,11 @@ export default function AboutPage() {
 
       <h2>徒歩の道のり</h2>
       <p>
-        乗換の徒歩距離の計算に
+        乗換の徒歩距離の計算と、地図に描く徒歩の線に
         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
           © OpenStreetMap contributors
         </a>
-        のデータを利用しています。計算した停留所間の道のりの表は派生データベースとして、
+        のデータを利用しています。計算した停留所間の道のりの表と、線を描くために停留所の周辺だけに絞った道路網は派生データベースとして、
         <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">
           Open Database License (ODbL) 1.0
         </a>

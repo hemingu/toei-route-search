@@ -5,6 +5,7 @@ import readline from "node:readline";
 import { gunzipSync, gzipSync } from "fflate";
 import type { Network } from "../../lib/types";
 import { GraphBuilder, computeTable, snapStops } from "../../lib/walk/graph";
+import { compactGraph, encodeCompact } from "../../lib/walk/compact";
 
 function arg(name: string, def?: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -14,6 +15,7 @@ function arg(name: string, def?: string): string | undefined {
 const input = arg("input");
 const networkPath = arg("network", "data/network.json.gz")!;
 const out = arg("out", "data/walk.json.gz")!;
+const graphOut = arg("graph-out", "data/walkgraph.bin.gz")!;
 const maxDistance = Number(arg("max", "2000"));
 const source = arg("source", "Geofabrik kanto-latest.osm.pbf")!;
 const osmTimestamp = arg("osm-timestamp") || undefined;
@@ -69,6 +71,19 @@ async function main() {
   fs.writeFileSync(out, gz);
   console.log(`${out}: ${(gz.length / 1e6).toFixed(2)}MB`);
   lap("書き出し", t);
+
+  // 5. 地図に道なりの線を描くための道路網（停留所から最大距離＋余裕の範囲だけ）
+  t = Date.now();
+  const seeds = Int32Array.from([...snap.node].filter((x) => x >= 0));
+  const cg = compactGraph(g, seeds, { keepWithin: maxDistance + 300, source, osmTimestamp });
+  const bin = encodeCompact(cg);
+  const cgz = gzipSync(bin, { level: 9 });
+  fs.writeFileSync(graphOut, cgz);
+  console.log(
+    `${graphOut}: ノード ${cg.nodeCount} / 辺 ${cg.edgeCount} / 途中の点 ${cg.gpt.length / 2} / ` +
+      `${(bin.length / 1e6).toFixed(2)}MB → gzip ${(cgz.length / 1e6).toFixed(2)}MB`,
+  );
+  lap("道路網の書き出し", t);
   lap("合計", t0);
 }
 

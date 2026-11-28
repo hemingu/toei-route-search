@@ -55,10 +55,10 @@
 | 項目 | 内容 |
 |---|---|
 | データ | OpenStreetMap（Geofabrik の関東抽出 `kanto-latest.osm.pbf`）の歩行可能な道路・歩道 |
-| 取得 | GitHub Actions（`.github/workflows/walk-data.yml`）で月 1 回取得し、停留所間の道のり表を計算 |
+| 取得 | GitHub Actions（`.github/workflows/walk-data.yml`）で月 1 回取得し、停留所間の道のり表（`walk.json.gz`）と、地図に徒歩の線を描くための道路網（`walkgraph.bin.gz`、停留所から 2.3km 以内に絞り、分岐のない道をまとめたもの）を作る |
 | ライセンス | [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)。出典「© OpenStreetMap contributors」の表示が必要 |
 | 商用利用 | 可 |
-| 継承（share-alike） | 道のり表は派生データベースにあたるため、GitHub Release「walk-data」で ODbL 1.0 として公開している。経路検索の結果（距離の表示）は生成物（Produced Work）で、出典表示のみ必要 |
+| 継承（share-alike） | 道のり表と道路網は派生データベースにあたるため、GitHub Release「walk-data」で ODbL 1.0 として公開している。経路検索の結果（距離の表示・地図の徒歩の線）は生成物（Produced Work）で、出典表示のみ必要 |
 | 本アプリでの対応 | フッターと `/about` に出典と ODbL の公開先を表示 |
 
 ## 3. ホスティング・アクセス解析（Vercel）

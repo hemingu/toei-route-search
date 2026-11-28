@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { loadNetwork } from "@/lib/data/network";
-import { loadWalkTable } from "@/lib/data/walk";
+import { loadWalkRouter, loadWalkTable } from "@/lib/data/walk";
 import { buildIndex, type EngineIndex } from "@/lib/engine/index";
 import { applyRealtime, type RealtimeNetwork } from "@/lib/engine/realtime";
 import { search } from "@/lib/engine/search";
 import { getRealtimeSnapshot } from "@/lib/realtime/feeds";
+import { applyWalkGeometry } from "@/lib/walk/draw";
 import {
   ALL_MODES,
   MAX_WALK_DISTANCE,
@@ -134,7 +135,10 @@ export async function POST(req: Request) {
   }
   try {
     const { net, idx, info } = await engineFor(parsed);
-    return NextResponse.json({ ...search(net, idx, parsed), realtime: info });
+    const result = search(net, idx, parsed);
+    // 徒歩区間の線を道なりにする（道路網データがなければ直線のまま）
+    applyWalkGeometry(result.itineraries, loadWalkRouter());
+    return NextResponse.json({ ...result, realtime: info });
   } catch (e) {
     // エンジン側の入力エラー（存在しない駅など）は 400、それ以外は 500
     const msg = e instanceof Error ? e.message : String(e);

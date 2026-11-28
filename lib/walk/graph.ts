@@ -319,14 +319,19 @@ export class BoundedDijkstra {
     hn[i] = n;
   }
 
-  /** src から max（m）以内のノードを確定順に visit(node, dist) へ渡す */
-  search(src: number, max: number, visit: (node: number, d: number) => void) {
+  /** src（複数可）から max（m）以内のノードを確定順に visit(node, dist) へ渡す */
+  search(src: number | ArrayLike<number>, max: number, visit: (node: number, d: number) => void) {
     const { g, dist, stamp } = this;
     const id = ++this.run;
     this.size = 0;
-    dist[src] = 0;
-    stamp[src] = id;
-    this.push(0, src);
+    const srcs = typeof src === "number" ? [src] : src;
+    for (let i = 0; i < srcs.length; i++) {
+      const s = srcs[i];
+      if (stamp[s] === id) continue;
+      dist[s] = 0;
+      stamp[s] = id;
+      this.push(0, s);
+    }
     while (this.size > 0) {
       this.pop();
       const d = this.popD;

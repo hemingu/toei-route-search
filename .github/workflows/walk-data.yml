@@ -1,7 +1,7 @@
 name: 徒歩距離データの更新
 
 # OpenStreetMap（Geofabrik 関東）から停留所間の道なり距離を計算し、GitHub Release「walk-data」に公開する。
-# 成果物は ODbL 1.0 の派生データベース。Vercel のビルド時に walk.json.gz としてダウンロードされる。
+# 成果物は ODbL 1.0 の派生データベース。Vercel のビルド時に walk.json.gz（距離表）と walkgraph.bin.gz（地図に線を描く道路網）としてダウンロードされる。
 on:
   schedule:
     - cron: "0 19 2 * *" # 毎月 2 日 04:00 JST
@@ -59,6 +59,7 @@ jobs:
             --input ways.geojsonseq \
             --network data/network.json.gz \
             --out data/walk.json.gz \
+            --graph-out data/walkgraph.bin.gz \
             --max 2000 \
             --source "Geofabrik kanto-latest.osm.pbf" \
             --osm-timestamp "$OSM_TIMESTAMP"
@@ -74,7 +75,7 @@ jobs:
           } > notes.md
           gh release view walk-data || gh release create walk-data --title "徒歩距離データ（ODbL）" --notes-file notes.md
           gh release edit walk-data --notes-file notes.md
-          gh release upload walk-data data/walk.json.gz --clobber
+          gh release upload walk-data data/walk.json.gz data/walkgraph.bin.gz --clobber
 
       - name: Vercel のデプロイフックを呼ぶ
         env:
