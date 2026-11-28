@@ -22,12 +22,9 @@ function VehicleView({ leg, vehicle, state }: { leg: TransitLeg; vehicle: Vehicl
   const icon = VEHICLE_ICON[leg.mode];
   // 車両が乗車停留所より手前にいる（乗車停留所に向かっている）か
   const approaching = !!vehicle && (vehicle.pos < board || (vehicle.pos === board && !vehicle.stopped));
-  const [open, setOpen] = useState(approaching);
+  const [open, setOpen] = useState(false);
   const listRef = useRef<HTMLOListElement>(null);
   const markRef = useRef<HTMLLIElement>(null);
-  useEffect(() => {
-    if (approaching) setOpen(true);
-  }, [approaching]);
   // 現在位置が見えるように一覧の中だけをスクロールする（ページ全体は動かさない）
   useEffect(() => {
     const ol = listRef.current, m = markRef.current;
