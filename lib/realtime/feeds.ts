@@ -1,7 +1,7 @@
 // GTFS-RT フィードの取得とスナップショット生成（30 秒キャッシュ）
 import GtfsRealtimeBindings from "gtfs-realtime-bindings";
-import type { Network, RealtimeSnapshot, TripRealtime } from "../types";
-import { busTrips, parseAlerts, trainTrips, type FeedLike } from "./delays";
+import type { Network, RealtimeSnapshot, TripRealtime, VehiclePosition } from "../types";
+import { busRealtime, parseAlerts, trainRealtime, type FeedLike } from "./delays";
 
 const BASE = "https://api-public.odpt.org/api/v4/gtfs/realtime/";
 export const FEED_URLS = {
@@ -42,12 +42,19 @@ export function computeSnapshot(
 ): RealtimeSnapshot {
   const empty: FeedLike = {};
   const trips: TripRealtime[] = [];
-  if (feeds.trainTripUpdate) {
-    trips.push(...trainTrips(net, feeds.trainTripUpdate, feeds.trainVehicle ?? empty, nowSec));
+  const vehicles: VehiclePosition[] = [];
+  if (feeds.trainTripUpdate || feeds.trainVehicle) {
+    const r = trainRealtime(net, feeds.trainTripUpdate ?? empty, feeds.trainVehicle ?? empty, nowSec);
+    trips.push(...r.trips);
+    vehicles.push(...r.vehicles);
   }
-  if (feeds.busVehicle) trips.push(...busTrips(net, feeds.busVehicle, nowSec));
+  if (feeds.busVehicle) {
+    const r = busRealtime(net, feeds.busVehicle, nowSec);
+    trips.push(...r.trips);
+    vehicles.push(...r.vehicles);
+  }
   const alerts = feeds.trainAlert ? parseAlerts(net, feeds.trainAlert, nowSec) : [];
-  return { fetchedAt, trips, alerts, errors };
+  return { fetchedAt, trips, alerts, errors, vehicles };
 }
 
 async function build(net: Network, fetcher: Fetcher): Promise<RealtimeSnapshot> {

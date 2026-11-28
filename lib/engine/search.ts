@@ -273,6 +273,10 @@ class Searcher {
         departure: trip.times[2 * i + 1] + shift,
       });
     }
+    const before: TransitLeg["before"] = [];
+    for (let i = 0; i < st.board; i++) {
+      before.push({ name: net.stops[pat.stops[i]].name, departure: trip.times[2 * i + 1] + shift });
+    }
     const from = this.stopPlace(pat.stops[st.board]);
     const to = this.stopPlace(pat.stops[st.alight]);
     let geometry: [number, number][] | null = null;
@@ -299,6 +303,7 @@ class Searcher {
       departure: trip.times[2 * st.board + 1] + shift,
       arrival: trip.times[2 * st.alight] + shift,
       stops,
+      before,
       geometry,
       // リアルタイム反映の臨時便なら遅延を付ける（降車が遅延区間にかかる場合）
       ...(trip.rt && st.alight >= trip.rt.fromPos

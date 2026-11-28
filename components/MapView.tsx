@@ -4,6 +4,8 @@ import { useEffect, useRef } from "react";
 import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { Itinerary } from "@/lib/types";
+import type { VehicleState } from "./useVehicles";
+import { VEHICLE_ICON } from "./vehicleIcon";
 
 export interface MapPoint {
   lat: number;
@@ -14,6 +16,7 @@ interface Props {
   from: MapPoint | null;
   to: MapPoint | null;
   itinerary: Itinerary | null;
+  vehicles: VehicleState | null;
   picking: boolean;
   onPick: (lat: number, lon: number) => void;
 }
@@ -42,11 +45,23 @@ function dotEl(): HTMLElement {
 /** 現在地を表示・追従するときの拡大率 */
 const FOLLOW_ZOOM = 15;
 
-export default function MapView({ from, to, itinerary, picking, onPick }: Props) {
+function vehicleEl(icon: string, color: string, title: string): HTMLElement {
+  const el = document.createElement("div");
+  el.className = "map-vehicle";
+  el.style.borderColor = color;
+  el.textContent = icon;
+  el.title = title;
+  el.setAttribute("role", "img");
+  el.setAttribute("aria-label", title);
+  return el;
+}
+
+export default function MapView({ from, to, itinerary, vehicles, picking, onPick }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const readyRef = useRef(false);
   const markersRef = useRef<maplibregl.Marker[]>([]);
+  const vehicleMarkersRef = useRef<maplibregl.Marker[]>([]);
   const pickingRef = useRef(picking);
   const onPickRef = useRef(onPick);
   // 現在地への自動移動の判定用（出発地・目的地があればそちらの表示を優先する）
@@ -232,6 +247,25 @@ export default function MapView({ from, to, itinerary, picking, onPick }: Props)
       };
     }
   }, [from, to, itinerary]);
+
+  // 乗る便の車両の現在位置（地図の表示範囲は動かさない）
+  useEffect(() => {
+    const map = mapRef.current;
+    vehicleMarkersRef.current.forEach((m) => m.remove());
+    vehicleMarkersRef.current = [];
+    if (!map || !itinerary || !vehicles) return;
+    for (const leg of itinerary.legs) {
+      if (leg.type !== "transit") continue;
+      const v = vehicles.byTrip.get(leg.tripId);
+      if (!v) continue;
+      const title = `${leg.routeName}${leg.headsign ? ` ${leg.headsign}行` : ""}の現在位置${v.source === "train" ? "（おおよそ）" : ""}`;
+      vehicleMarkersRef.current.push(
+        new maplibregl.Marker({ element: vehicleEl(VEHICLE_ICON[leg.mode], leg.color, title) })
+          .setLngLat([v.lon, v.lat])
+          .addTo(map),
+      );
+    }
+  }, [itinerary, vehicles]);
 
   return <div ref={containerRef} className="map-container" aria-label="地図" />;
 }

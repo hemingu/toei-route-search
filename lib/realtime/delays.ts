@@ -1,5 +1,5 @@
 // GTFS-RT のデコード結果から TripRealtime / RealtimeAlert を作る純関数群
-import type { Network, RealtimeAlert, TripRealtime } from "../types";
+import type { Network, RealtimeAlert, TripRealtime, VehiclePosition } from "../types";
 import { activeServices } from "../engine/calendar";
 
 /** 遅延がこの秒数未満の便は出力しない */
@@ -84,8 +84,17 @@ function dateOf(midnight: number): string {
 }
 const clampDelay = (v: number) => Math.min(MAX_DELAY, Math.max(0, Math.round(v)));
 
+export interface RealtimeResult {
+  trips: TripRealtime[];
+  vehicles: VehiclePosition[];
+}
+
 // --- 鉄道 ---
 export function trainTrips(net: Network, tripUpdates: FeedLike, vehicles: FeedLike, nowSec: number): TripRealtime[] {
+  return trainRealtime(net, tripUpdates, vehicles, nowSec).trips;
+}
+
+export function trainRealtime(net: Network, tripUpdates: FeedLike, vehicles: FeedLike, nowSec: number): RealtimeResult {
   const lk = tripLookup(net);
   const veh = new Map<string, VehicleT>();
   for (const e of vehicles.entity ?? []) {
@@ -140,6 +149,49 @@ export function trainTrips(net: Network, tripUpdates: FeedLike, vehicles: FeedLi
     if (delay < MIN_DELAY || fromPos >= n) continue;
     out.push({ tripId, date, delay, fromPos, source: "train" });
   }
+  return { trips: out, vehicles: trainVehicles(net, veh, out, nowSec) };
+}
+
+/** 鉄道の車両位置。駅単位の情報（停車中／次の駅へ向かっている）しかないので、駅間の位置は時刻表と遅延から見積もる */
+function trainVehicles(net: Network, veh: Map<string, VehicleT>, trips: TripRealtime[], nowSec: number): VehiclePosition[] {
+  const lk = tripLookup(net);
+  const delayOf = new Map(trips.map((t) => [t.tripId, t] as const));
+  const todayMid = Math.floor((nowSec + JST) / 86400) * 86400 - JST;
+  const out: VehiclePosition[] = [];
+  for (const [rawId, v] of veh) {
+    if (v.currentStopSequence == null || v.currentStopSequence <= 0) continue;
+    const tripId = "T:" + rawId;
+    const ref = lk.get(tripId);
+    if (!ref) continue;
+    const rt = delayOf.get(tripId);
+    if (rt?.canceled) continue;
+    const pat = net.patterns[ref.pi];
+    const times = pat.trips[ref.ti].times;
+    const n = pat.stops.length;
+    const k = v.currentStopSequence - 1;
+    if (k >= n) continue;
+    const stopped = v.currentStatus === STOPPED_AT || k === 0;
+    let f = 1;
+    if (!stopped) {
+      const mid = v.trip?.startDate ? midnightOf(v.trip.startDate) : todayMid;
+      const d = rt ? rt.delay : 0;
+      const dep = times[2 * (k - 1) + 1] + (rt && k - 1 >= rt.fromPos ? d : 0);
+      const arr = times[2 * k] + (rt && k >= rt.fromPos ? d : 0);
+      f = arr > dep ? Math.min(1, Math.max(0, (nowSec - mid - dep) / (arr - dep))) : 0.5;
+    }
+    const b = net.stops[pat.stops[k]];
+    const a = stopped ? b : net.stops[pat.stops[k - 1]];
+    out.push({
+      tripId,
+      pos: k,
+      stopped,
+      f,
+      lat: a.lat + (b.lat - a.lat) * f,
+      lon: a.lon + (b.lon - a.lon) * f,
+      source: "train",
+      timestamp: num(v.timestamp) ?? nowSec,
+    });
+  }
   return out;
 }
 
@@ -152,8 +204,13 @@ function haversine(aLat: number, aLon: number, bLat: number, bLon: number): numb
 }
 
 export function busTrips(net: Network, vehicles: FeedLike, nowSec: number): TripRealtime[] {
+  return busRealtime(net, vehicles, nowSec).trips;
+}
+
+export function busRealtime(net: Network, vehicles: FeedLike, nowSec: number): RealtimeResult {
   const lk = tripLookup(net);
   const out: TripRealtime[] = [];
+  const positions: VehiclePosition[] = [];
   const todayMid = Math.floor((nowSec + JST) / 86400) * 86400 - JST;
   const activeCache = new Map<string, Uint8Array>();
   for (const e of vehicles.entity ?? []) {
@@ -202,7 +259,7 @@ export function busTrips(net: Network, vehicles: FeedLike, nowSec: number): Trip
       ? todayMid
       : todayMid - 86400;
     const delay = clampDelay(ts - (expected + mid));
-    if (delay < MIN_DELAY || delay > BUS_MAX_DELAY) continue;
+    if (delay > BUS_MAX_DELAY) continue;
     const date = dateOf(mid);
     if (delay > BUS_SUSPICIOUS_DELAY) {
       // 同じ系統（パターン）でその日に運行する別の便の時刻表で今の位置を説明できるなら、
@@ -215,9 +272,22 @@ export function busTrips(net: Network, vehicles: FeedLike, nowSec: number): Trip
       );
       if (ambiguous) continue;
     }
+    // 位置は遅延の大小に関係なく出す（便の取り違えが疑われるものは上で除いている）
+    const stop = net.stops[pat.stops[k]];
+    positions.push({
+      tripId,
+      pos: k,
+      stopped: stoppedOrFirst,
+      f,
+      lat: v.position?.latitude ?? stop.lat,
+      lon: v.position?.longitude ?? stop.lon,
+      source: "bus",
+      timestamp: ts,
+    });
+    if (delay < MIN_DELAY) continue;
     out.push({ tripId, date, delay, fromPos: k, source: "bus" });
   }
-  return out;
+  return { trips: out, vehicles: positions };
 }
 
 // --- 運行情報 ---

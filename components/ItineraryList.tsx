@@ -1,8 +1,10 @@
 "use client";
 
-import { useState } from "react";
-import type { Itinerary, Leg, WalkLeg } from "@/lib/types";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { Itinerary, Leg, TransitLeg, VehiclePosition, WalkLeg } from "@/lib/types";
 import { fmtDistance, fmtDuration, fmtTime } from "./format";
+import type { VehicleState } from "./useVehicles";
+import { VEHICLE_ICON } from "./vehicleIcon";
 
 const WALK_KIND_LABEL: Record<WalkLeg["kind"], string> = {
   station: "駅構内乗換",
@@ -11,7 +13,94 @@ const WALK_KIND_LABEL: Record<WalkLeg["kind"], string> = {
   egress: "目的地まで",
 };
 
-function LegView({ leg }: { leg: Leg }) {
+/** 乗車停留所より前の停留所の一覧に、車両の現在位置を重ねて表示する */
+function VehicleView({ leg, vehicle, state }: { leg: TransitLeg; vehicle: VehiclePosition | null; state: VehicleState }) {
+  const before = leg.before ?? [];
+  const board = before.length; // 乗車停留所のパターン内の位置
+  const alight = board + leg.stops.length - 1;
+  const names = [...before.map((b) => b.name), ...leg.stops.map((s) => s.name)];
+  const icon = VEHICLE_ICON[leg.mode];
+  // 車両が乗車停留所より手前にいる（乗車停留所に向かっている）か
+  const approaching = !!vehicle && (vehicle.pos < board || (vehicle.pos === board && !vehicle.stopped));
+  const [open, setOpen] = useState(approaching);
+  const listRef = useRef<HTMLOListElement>(null);
+  const markRef = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (approaching) setOpen(true);
+  }, [approaching]);
+  // 現在位置が見えるように一覧の中だけをスクロールする（ページ全体は動かさない）
+  useEffect(() => {
+    const ol = listRef.current, m = markRef.current;
+    if (open && ol && m) ol.scrollTop = Math.max(0, m.offsetTop - ol.clientHeight / 2);
+  }, [open, vehicle?.pos, vehicle?.stopped]);
+
+  let status: string;
+  if (!vehicle) {
+    if (state.updatedAt === null && !state.error) status = "現在位置を取得中…";
+    else if (state.updatedAt === null) status = "現在位置を取得できませんでした";
+    else status = "現在位置の情報なし（まだ走り始めていない便など）";
+  } else {
+    const at = names[vehicle.pos] ?? "";
+    const where = vehicle.stopped ? `${at}に停車中` : `${names[vehicle.pos - 1] ?? ""} → ${at} を走行中`;
+    if (vehicle.pos === board && vehicle.stopped) status = `乗車停留所（${at}）に停車中`;
+    else if (approaching) status = where;
+    else if (vehicle.pos <= alight) status = `乗車停留所を通過済み（${where}）`;
+    else status = `降車停留所を通過済み（${where}）`;
+  }
+
+  const rows: ReactNode[] = [];
+  for (let i = 0; i <= board; i++) {
+    const isBoard = i === board;
+    const name = isBoard ? leg.from.name : before[i].name;
+    const t = isBoard ? leg.departure : before[i].departure;
+    if (vehicle && approaching && !vehicle.stopped && vehicle.pos === i) {
+      rows.push(
+        <li key={`m${i}`} ref={markRef} className="vpos moving">
+          <span className="t" />
+          <span>
+            <span aria-hidden="true">{icon} </span>走行中
+          </span>
+        </li>,
+      );
+    }
+    const here = !!vehicle && vehicle.stopped && vehicle.pos === i;
+    rows.push(
+      <li key={i} ref={here ? markRef : undefined} className={[isBoard ? "vboard" : "", here ? "vpos" : ""].join(" ").trim()}>
+        <span className="t">{fmtTime(t)}</span>
+        <span>
+          {here && <span aria-hidden="true">{icon} </span>}
+          {name}
+          {isBoard && <span className="vtag">乗車</span>}
+          {here && <span className="vtag here">停車中</span>}
+        </span>
+      </li>,
+    );
+  }
+
+  return (
+    <div className="leg-rt">
+      <div className="rt-status">
+        <span aria-hidden="true">{icon} </span>
+        {status}
+        {vehicle?.source === "train" && <span className="rt-approx">（駅単位の情報からのおおよその位置）</span>}
+      </div>
+      {board > 0 && (
+        <>
+          <button type="button" className="link-btn" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+            {open ? "▼" : "▶"} 乗車前の停留所（{board}）
+          </button>
+          {open && (
+            <ol className="before-list" ref={listRef}>
+              {rows}
+            </ol>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function LegView({ leg, vehicles }: { leg: Leg; vehicles: VehicleState | null }) {
   const [open, setOpen] = useState(false);
   if (leg.type === "walk") {
     const min = Math.max(1, Math.round((leg.arrival - leg.departure) / 60));
@@ -58,6 +147,7 @@ function LegView({ leg }: { leg: Leg }) {
           </span>
         )}
       </div>
+      {vehicles && <VehicleView leg={leg} vehicle={vehicles.byTrip.get(leg.tripId) ?? null} state={vehicles} />}
       <div className="leg-stop">
         {timeView(leg.departure)}
         <span>{leg.from.name}</span>
@@ -98,9 +188,11 @@ interface Props {
   itineraries: Itinerary[];
   selected: number;
   onSelect: (i: number) => void;
+  /** 選んだ経路の車両位置（リアルタイム反映時のみ） */
+  vehicles: VehicleState | null;
 }
 
-export default function ItineraryList({ itineraries, selected, onSelect }: Props) {
+export default function ItineraryList({ itineraries, selected, onSelect, vehicles }: Props) {
   return (
     <ol className="itins">
       {itineraries.map((it, i) => {
@@ -142,7 +234,7 @@ export default function ItineraryList({ itineraries, selected, onSelect }: Props
             {isSel && (
               <ol className="legs">
                 {it.legs.map((l, k) => (
-                  <LegView key={k} leg={l} />
+                  <LegView key={k} leg={l} vehicles={vehicles} />
                 ))}
               </ol>
             )}

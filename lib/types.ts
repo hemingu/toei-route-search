@@ -173,6 +173,8 @@ export interface TransitLeg {
   arrival: number;
   /** 乗車〜降車の全停留所（両端を含む） */
   stops: { name: string; arrival: number; departure: number }[];
+  /** 乗車停留所より前の停留所（始発から順に。パターン内の位置 0〜乗車位置-1 に対応） */
+  before?: { name: string; departure: number }[];
   geometry: [number, number][]; // [lon, lat]
 }
 
@@ -225,6 +227,31 @@ export interface RealtimeSnapshot {
   alerts: RealtimeAlert[];
   /** 取得に失敗したフィード名 */
   errors: string[];
+  /** 車両の現在位置 */
+  vehicles: VehiclePosition[];
+}
+
+/**
+ * 走っている車両の現在位置。pos は便のパターン内の位置（0 始まり）。
+ * stopped なら停留所 pos に停車中、そうでなければ停留所 pos-1 から pos へ向かっている途中（f は 0〜1 の進み具合の目安）
+ */
+export interface VehiclePosition {
+  tripId: string;
+  pos: number;
+  stopped: boolean;
+  f: number;
+  lat: number;
+  lon: number;
+  /** bus: 車両の実際の位置 / train: 駅単位の情報から求めたおおよその位置 */
+  source: RealtimeSource;
+  /** 位置の時刻（unix 秒） */
+  timestamp: number;
+}
+
+/** POST /api/vehicles の応答 */
+export interface VehiclesResponse {
+  updatedAt: string;
+  vehicles: VehiclePosition[];
 }
 
 export interface RealtimeInfo {

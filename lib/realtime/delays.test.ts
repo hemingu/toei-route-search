@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Network } from "../types";
-import { busTrips, MIN_DELAY, midnightOf, parseAlerts, trainTrips, type FeedLike } from "./delays";
+import { busRealtime, busTrips, MIN_DELAY, midnightOf, parseAlerts, trainRealtime, trainTrips, type FeedLike } from "./delays";
 import { computeSnapshot, getRealtimeSnapshot } from "./feeds";
 
 const MID = midnightOf("20261127");
@@ -140,6 +140,41 @@ describe("busTrips", () => {
     it("60 分を超える推定は反映しない", () => {
       expect(stoppedAt2(withTrips([]), 3700)).toEqual([]);
     });
+  });
+});
+
+describe("車両の位置", () => {
+  it("バス：遅延がなくても位置を出す（停車中は停留所、走行中は車両の座標）", () => {
+    const net = mkNet();
+    const ts = MID + 36600;
+    const r = busRealtime(net, bus({ currentStopSequence: 2, currentStatus: 1, timestamp: ts }), ts);
+    expect(r.trips).toEqual([]);
+    expect(r.vehicles).toEqual([
+      { tripId: "B:Y1", pos: 1, stopped: true, f: 1, lat: 35.01, lon: 139.7, source: "bus", timestamp: ts },
+    ]);
+    const m = busRealtime(net, bus({
+      stopId: "2", currentStopSequence: 2, timestamp: ts, position: { latitude: 35.005, longitude: 139.701 },
+    }), ts).vehicles[0];
+    expect(m).toMatchObject({ pos: 1, stopped: false, lat: 35.005, lon: 139.701 });
+    expect(m.f).toBeCloseTo(0.5, 1);
+  });
+  it("バス：便の取り違えが疑われるときは位置も出さない", () => {
+    const net = mkNet();
+    net.services = [{ id: "all", days: [1, 1, 1, 1, 1, 1, 1], start: "20200101", end: "20991231", added: [], removed: [] }];
+    net.patterns[1].trips.push({ id: "B:Y2", service: 0, times: [37500, 37500, 38100, 38160, 38700, 38700] });
+    const ts = MID + 36600 + 1800;
+    expect(busRealtime(net, bus({ currentStopSequence: 2, currentStatus: 1, timestamp: ts }), ts).vehicles).toEqual([]);
+  });
+  it("鉄道：駅間の位置は時刻表と遅延から見積もる", () => {
+    const net = mkNet();
+    // b（36360 発）→ c（36600 着）の途中。遅延なしで 36480 なら半分
+    const r = trainRealtime(net, {}, veh({ currentStopSequence: 3, currentStatus: 2, trip: { tripId: "X1", startDate: "20261127" } }), MID + 36480);
+    expect(r.vehicles).toHaveLength(1);
+    expect(r.vehicles[0]).toMatchObject({ tripId: "T:X1", pos: 2, stopped: false, source: "train" });
+    expect(r.vehicles[0].f).toBeCloseTo(0.5, 2);
+    expect(r.vehicles[0].lat).toBeCloseTo(35.015, 4);
+    const st = trainRealtime(net, {}, veh({ currentStopSequence: 2, currentStatus: 1 }), MID + 36400).vehicles[0];
+    expect(st).toMatchObject({ pos: 1, stopped: true, lat: 35.01 });
   });
 });
 

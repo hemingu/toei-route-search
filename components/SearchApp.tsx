@@ -10,6 +10,7 @@ import ModeSelector from "./ModeSelector";
 import WalkLimitInput from "./WalkLimitInput";
 import ItineraryList from "./ItineraryList";
 import RealtimeStatus from "./RealtimeStatus";
+import { useVehicles } from "./useVehicles";
 import { nowJst } from "./format";
 import { DEFAULT_SETTINGS, loadSettings, sanitize, saveSettings, type Settings } from "./settings";
 import { MOCK_RESPONSE } from "./mockData";
@@ -249,6 +250,7 @@ export default function SearchApp() {
 
   const itineraries: Itinerary[] = result?.itineraries ?? [];
   const current = itineraries[selected] ?? null;
+  const vehicles = useVehicles(current, !loading && result?.realtime?.status === "applied");
   const setS = (p: Partial<Settings>) => setSettings((s) => ({ ...s, ...p }));
 
   return (
@@ -379,7 +381,7 @@ export default function SearchApp() {
           {!loading && itineraries.length > 0 && (
             <>
               {result?.message && <p className="msg">{result.message}</p>}
-              <ItineraryList itineraries={itineraries} selected={selected} onSelect={setSelected} />
+              <ItineraryList itineraries={itineraries} selected={selected} onSelect={setSelected} vehicles={vehicles} />
             </>
           )}
         </section>
@@ -394,7 +396,14 @@ export default function SearchApp() {
             </button>
           </div>
         )}
-        <MapView from={fromCoord} to={toCoord} itinerary={current} picking={picking !== null} onPick={onPick} />
+        <MapView
+          from={fromCoord}
+          to={toCoord}
+          itinerary={current}
+          vehicles={vehicles}
+          picking={picking !== null}
+          onPick={onPick}
+        />
       </div>
     </div>
   );
