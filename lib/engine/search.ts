@@ -401,23 +401,42 @@ export function search(net: Network, idx: EngineIndex, req: SearchRequest, opts:
   return { itineraries: list };
 }
 
+/**
+ * b が a より劣らないか：出発が遅いか同じ、到着が早いか同じ、乗換が多くない。
+ * すべて同じなら徒歩が短いか同じ方を残す
+ */
+function dominates(b: Itinerary, a: Itinerary): boolean {
+  if (b.departure < a.departure || b.arrival > a.arrival || b.transfers > a.transfers) return false;
+  const strictly = b.departure > a.departure || b.arrival < a.arrival || b.transfers < a.transfers;
+  return strictly || b.walkDistance <= a.walkDistance;
+}
+
+/** 候補に加える。ほかの候補より劣るなら加えず、新しい候補より劣る既存の候補は外す。加えたら true */
+function addCandidate(list: Itinerary[], seen: Set<string>, it: Itinerary): boolean {
+  const key = tripKey(it);
+  if (seen.has(key)) return false;
+  seen.add(key);
+  if (list.some((x) => dominates(x, it))) return false;
+  for (let i = list.length - 1; i >= 0; i--) if (dominates(it, list[i])) list.splice(i, 1);
+  list.push(it);
+  return true;
+}
+
 /** 出発時刻指定：見つけた経路の出発 + 60 秒から再検索して次の便を探す */
 function searchDepart(sr: Searcher, T: number, cap: number): Itinerary[] {
   const out: Itinerary[] = [];
   const seen = new Set<string>();
   let dep = T;
-  for (let n = 0; n < cap * 3 && out.length < cap; n++) {
+  // 劣る候補は捨てるので、件数がそろうまで多めに再検索する
+  for (let n = 0; n < cap * 5 && out.length < cap; n++) {
     const res = sr.run(dep);
     const a = sr.pick(res);
     if (!a) break;
     const it = sr.build(res, a);
-    const key = tripKey(it);
-    if (!seen.has(key)) {
-      seen.add(key);
-      out.push(it);
-    }
+    addCandidate(out, seen, it);
     dep = Math.max(it.departure, dep) + 60;
   }
+  out.sort((x, y) => x.departure - y.departure || x.arrival - y.arrival);
   return out;
 }
 
@@ -446,11 +465,7 @@ function searchArrive(sr: Searcher, req: SearchRequest, T: number, cap: number):
     const a = sr.pick(res, T);
     if (!a) break;
     const it = sr.build(res, a);
-    const key = tripKey(it);
-    if (!seen.has(key)) {
-      seen.add(key);
-      found.push(it);
-    }
+    addCandidate(found, seen, it);
     dep = Math.max(it.departure, dep) + 60;
   }
   found.sort((x, y) => y.departure - x.departure || x.arrival - y.arrival);

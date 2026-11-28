@@ -60,15 +60,30 @@ export function raptor(net: Network, idx: EngineIndex, q: RaptorQuery): RaptorRe
   const R = q.maxRounds;
   const acts = [getActive(net, idx, q.date), getActive(net, idx, prevDate(q.date))];
   const size = (R + 1) * N;
+  // ラベルは停留所・ラウンドごとに 2 種類持つ。
+  // - 乗車ラベル（tau / pType = T_SRC・T_TRANSIT）：出発地点、または乗り物を降りて着いた
+  // - 徒歩ラベル（tauW / wType = T_WALK・T_STATION）：徒歩乗換・駅構内乗換で着いた
+  // 徒歩乗換と目的地への徒歩は「乗り物を降りて着いた」ラベルからしかできない。出発地点のラベルや徒歩ラベルが
+  // 早く着いていても、あとから乗り物で着いたラベルを捨てないよう、乗り物で着いたラベルの最早（bestT）は別に持つ。
+  // （1 つにまとめていた頃は、出発地から歩いて行ける停留所に乗り物で着いたラベルが捨てられ、そこからの徒歩乗換ができず、
+  //   出発を早めるとかえって良い経路を見落とすことがあった）
   const tau = new Int32Array(size).fill(INF);
   const pType = new Uint8Array(size);
-  const pA = new Int32Array(size); // 乗車: pattern / 徒歩: from
-  const pB = new Int32Array(size); // 乗車: trip / 徒歩: 距離(m)
-  const pC = new Int32Array(size); // 乗車: 乗車位置 / 徒歩: 所要秒
-  const pD = new Int32Array(size); // 乗車: 降車位置 * 2 + 前日フラグ
+  const pA = new Int32Array(size); // pattern
+  const pB = new Int32Array(size); // trip
+  const pC = new Int32Array(size); // 乗車位置
+  const pD = new Int32Array(size); // 降車位置 * 2 + 前日フラグ
+  const pE = new Uint8Array(size); // 乗車した停留所の前ラウンドのラベルの種類（0: 乗車ラベル / 1: 徒歩ラベル）
+  const tauW = new Int32Array(size).fill(INF);
+  const wType = new Uint8Array(size);
+  const wA = new Int32Array(size); // 徒歩の出発停留所（その停留所の同じラウンドの乗車ラベルから歩く）
+  const wB = new Int32Array(size); // 距離(m)
+  const wC = new Int32Array(size); // 所要秒
   // そのラベルに着くまでの乗換徒歩（徒歩乗換・駅構内乗換）の合計距離（m）。同じ便に乗れる停留所が複数あるときの選択に使う
   const wsum = new Int32Array(size);
-  const best = new Int32Array(N).fill(INF);
+  const wsumW = new Int32Array(size);
+  const bestT = new Int32Array(N).fill(INF); // 乗り物で着いたラベル（T_TRANSIT）の最早
+  const best = new Int32Array(N).fill(INF); // 2 種類のラベルを合わせた最早
   const stamp = new Int32Array(N).fill(-1);
 
   const targetCost = new Int32Array(N).fill(-1);
@@ -102,12 +117,12 @@ export function raptor(net: Network, idx: EngineIndex, q: RaptorQuery): RaptorRe
       const t = s.time + idx.sTime[e];
       if (t < best[to]) {
         best[to] = t;
-        tau[to] = t;
-        pType[to] = T_STATION;
-        pA[to] = s.stop;
-        pB[to] = Math.round(idx.sDist[e]);
-        pC[to] = idx.sTime[e];
-        wsum[to] = pB[to];
+        tauW[to] = t;
+        wType[to] = T_STATION;
+        wA[to] = s.stop;
+        wB[to] = Math.round(idx.sDist[e]);
+        wC[to] = idx.sTime[e];
+        wsumW[to] = wB[to];
         if (stamp[to] !== 0) {
           stamp[to] = 0;
           marked.push(to);
@@ -122,19 +137,23 @@ export function raptor(net: Network, idx: EngineIndex, q: RaptorQuery): RaptorRe
     const steps: Step[] = [];
     let k = round;
     let s = stop;
+    let walkLabel = false;
     for (let guard = 0; guard < 1000; guard++) {
       const i = k * N + s;
-      const t = pType[i];
-      if (t === T_SRC || t === T_NONE) break;
-      if (t === T_TRANSIT) {
-        const pat = pA[i];
-        steps.push({ kind: "transit", pattern: pat, trip: pB[i], board: pC[i], alight: pD[i] >> 1, off: pD[i] & 1 });
-        s = net.patterns[pat].stops[pC[i]];
-        k--;
-      } else {
-        steps.push({ kind: t === T_WALK ? "walk" : "station", from: pA[i], to: s, dist: pB[i], dur: pC[i] });
-        s = pA[i];
+      if (walkLabel) {
+        const t = wType[i];
+        if (t === T_NONE) break;
+        steps.push({ kind: t === T_WALK ? "walk" : "station", from: wA[i], to: s, dist: wB[i], dur: wC[i] });
+        s = wA[i];
+        walkLabel = false;
+        continue;
       }
+      if (pType[i] !== T_TRANSIT) break;
+      const pat = pA[i];
+      steps.push({ kind: "transit", pattern: pat, trip: pB[i], board: pC[i], alight: pD[i] >> 1, off: pD[i] & 1 });
+      s = net.patterns[pat].stops[pC[i]];
+      walkLabel = pE[i] === 1;
+      k--;
     }
     steps.reverse();
     return { source: s, steps };
@@ -173,18 +192,21 @@ export function raptor(net: Network, idx: EngineIndex, q: RaptorQuery): RaptorRe
         let ti = -1;
         let bpos = -1;
         let bwalk = 0;
+        let bkind = 0;
         for (let pos = startPos; pos < n; pos++) {
           const s = stops[pos];
           if (ti >= 0) {
             const arr = trips[ti].times[2 * pos] + shift;
-            if (arr < best[s] && arr + minCost < targetBest) {
-              best[s] = arr;
+            if (arr < bestT[s] && arr + minCost < targetBest) {
+              bestT[s] = arr;
+              if (arr < best[s]) best[s] = arr;
               tau[base + s] = arr;
               pType[base + s] = T_TRANSIT;
               pA[base + s] = p;
               pB[base + s] = ti;
               pC[base + s] = bpos;
               pD[base + s] = pos * 2 + o;
+              pE[base + s] = bkind;
               wsum[base + s] = bwalk;
               if (stamp[s] !== k) {
                 stamp[s] = k;
@@ -193,18 +215,23 @@ export function raptor(net: Network, idx: EngineIndex, q: RaptorQuery): RaptorRe
               transitList.push(s);
             }
           }
-          const prev = tau[prevBase + s];
+          // 前ラウンドの 2 種類のラベルのうち早い方（同時なら乗換の徒歩が短い方）から乗る
+          const pt = tau[prevBase + s];
+          const pw = tauW[prevBase + s];
+          const useW = pw < pt || (pw === pt && pw < INF && wsumW[prevBase + s] < wsum[prevBase + s]);
+          const prev = useW ? pw : pt;
           if (prev < INF) {
             const th = prev - shift;
             if (ti < 0 || th <= trips[ti].times[2 * pos + 1]) {
               const cand = findTrip(trips, act, pos, th);
               // より早い便に乗れるなら乗り換える。同じ便でも、ここで乗る方が乗換の徒歩が短ければ乗車停留所を変える
               // （例：降りた停留所から、同じ系統の手前の停留所より先の停留所の方が近いとき）
-              const w = wsum[prevBase + s];
+              const w = useW ? wsumW[prevBase + s] : wsum[prevBase + s];
               if (cand >= 0 && (ti < 0 || cand < ti || (cand === ti && w < bwalk))) {
                 ti = cand;
                 bpos = pos;
                 bwalk = w;
+                bkind = useW ? 1 : 0;
               }
             }
           }
@@ -233,19 +260,18 @@ export function raptor(net: Network, idx: EngineIndex, q: RaptorQuery): RaptorRe
 
     // 乗換（徒歩・駅構内）。直前が乗車で着いた停留所からのみ
     for (const p of transitList) {
-      if (pType[base + p] !== T_TRANSIT) continue;
       const tp = tau[base + p];
       for (let e = idx.sOff[p]; e < idx.sOff[p + 1]; e++) {
         const to = idx.sTo[e];
         const t = tp + idx.sTime[e];
         if (t < best[to] && t + minCost < targetBest) {
           best[to] = t;
-          tau[base + to] = t;
-          pType[base + to] = T_STATION;
-          pA[base + to] = p;
-          pB[base + to] = Math.round(idx.sDist[e]);
-          pC[base + to] = idx.sTime[e];
-          wsum[base + to] = wsum[base + p] + pB[base + to];
+          tauW[base + to] = t;
+          wType[base + to] = T_STATION;
+          wA[base + to] = p;
+          wB[base + to] = Math.round(idx.sDist[e]);
+          wC[base + to] = idx.sTime[e];
+          wsumW[base + to] = wsum[base + p] + wB[base + to];
           if (stamp[to] !== k) {
             stamp[to] = k;
             next.push(to);
@@ -261,12 +287,12 @@ export function raptor(net: Network, idx: EngineIndex, q: RaptorQuery): RaptorRe
           const t = tp + dur;
           if (t < best[to] && t + minCost < targetBest) {
             best[to] = t;
-            tau[base + to] = t;
-            pType[base + to] = T_WALK;
-            pA[base + to] = p;
-            pB[base + to] = Math.round(d);
-            pC[base + to] = dur;
-            wsum[base + to] = wsum[base + p] + pB[base + to];
+            tauW[base + to] = t;
+            wType[base + to] = T_WALK;
+            wA[base + to] = p;
+            wB[base + to] = Math.round(d);
+            wC[base + to] = dur;
+            wsumW[base + to] = wsum[base + p] + wB[base + to];
             if (stamp[to] !== k) {
               stamp[to] = k;
               next.push(to);
