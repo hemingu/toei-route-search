@@ -246,6 +246,8 @@ export interface VehiclePosition {
   source: RealtimeSource;
   /** 位置の時刻（unix 秒） */
   timestamp: number;
+  /** 現在位置から乗車停留所までの線 [lon, lat]（/api/vehicles で乗車位置を渡したとき、乗車停留所より手前にいる場合だけ） */
+  approach?: [number, number][];
 }
 
 /** POST /api/vehicles の応答 */

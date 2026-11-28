@@ -22,6 +22,7 @@ interface Props {
 }
 
 const SRC = "itin";
+const APPROACH_SRC = "approach";
 
 interface Evt {
   fire(t: string): void;
@@ -170,6 +171,28 @@ export default function MapView({ from, to, itinerary, vehicles, picking, onPick
         layout: { "line-join": "round" },
         paint: { "line-color": "#555555", "line-width": 4, "line-dasharray": [1.5, 1.5] },
       });
+      // 車両の現在位置から乗車停留所まで（路線の色の点線。経路の線の下に描く）
+      map.addSource(APPROACH_SRC, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer(
+        {
+          id: "approach-casing",
+          type: "line",
+          source: APPROACH_SRC,
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: { "line-color": "#ffffff", "line-width": 6, "line-opacity": 0.8 },
+        },
+        "itin-casing",
+      );
+      map.addLayer(
+        {
+          id: "approach",
+          type: "line",
+          source: APPROACH_SRC,
+          layout: { "line-join": "round" },
+          paint: { "line-color": ["get", "color"], "line-width": 3.5, "line-dasharray": [1, 1.2] },
+        },
+        "itin-casing",
+      );
       readyRef.current = true;
       (map as unknown as Evt).fire("itin-ready");
     });
@@ -253,11 +276,33 @@ export default function MapView({ from, to, itinerary, vehicles, picking, onPick
     const map = mapRef.current;
     vehicleMarkersRef.current.forEach((m) => m.remove());
     vehicleMarkersRef.current = [];
-    if (!map || !itinerary || !vehicles) return;
+    if (!map) return;
+    const lines: GeoJSON.Feature[] = [];
+    const drawLines = () =>
+      (map.getSource(APPROACH_SRC) as maplibregl.GeoJSONSource | undefined)?.setData({
+        type: "FeatureCollection",
+        features: lines,
+      });
+    const flush = () => {
+      if (readyRef.current) {
+        drawLines();
+        return undefined;
+      }
+      (map as unknown as Evt).once("itin-ready", drawLines);
+      return () => (map as unknown as Evt).off("itin-ready", drawLines);
+    };
+    if (!itinerary || !vehicles) return flush();
     for (const leg of itinerary.legs) {
       if (leg.type !== "transit") continue;
       const v = vehicles.byTrip.get(leg.tripId);
       if (!v) continue;
+      if (v.approach && v.approach.length >= 2) {
+        lines.push({
+          type: "Feature",
+          properties: { color: leg.color },
+          geometry: { type: "LineString", coordinates: v.approach },
+        });
+      }
       const title = `${leg.routeName}${leg.headsign ? ` ${leg.headsign}行` : ""}の現在位置${v.source === "train" ? "（おおよそ）" : ""}`;
       vehicleMarkersRef.current.push(
         new maplibregl.Marker({ element: vehicleEl(VEHICLE_ICON[leg.mode], leg.color, title) })
@@ -265,6 +310,7 @@ export default function MapView({ from, to, itinerary, vehicles, picking, onPick
           .addTo(map),
       );
     }
+    return flush();
   }, [itinerary, vehicles]);
 
   return <div ref={containerRef} className="map-container" aria-label="地図" />;

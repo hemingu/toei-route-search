@@ -15,15 +15,19 @@ export interface VehicleState {
 
 /** 選んだ経路で乗る便の車両位置を、表示している間 30 秒ごとに取り直す。enabled でなければ null */
 export function useVehicles(itinerary: Itinerary | null, enabled: boolean): VehicleState | null {
-  const tripIds = useMemo(
-    () => (itinerary ? itinerary.legs.flatMap((l) => (l.type === "transit" ? [l.tripId] : [])) : []),
+  // 乗る便と、それぞれの乗車停留所のパターン内の位置（乗車前の停留所の数）
+  const trips = useMemo(
+    () =>
+      itinerary
+        ? itinerary.legs.flatMap((l) => (l.type === "transit" ? [{ tripId: l.tripId, board: l.before?.length ?? 0 }] : []))
+        : [],
     [itinerary],
   );
-  const key = tripIds.join("|");
+  const key = trips.map((t) => `${t.tripId}@${t.board}`).join("|");
   const [state, setState] = useState<VehicleState | null>(null);
 
   useEffect(() => {
-    if (!enabled || tripIds.length === 0) {
+    if (!enabled || trips.length === 0) {
       setState(null);
       return;
     }
@@ -37,7 +41,7 @@ export function useVehicles(itinerary: Itinerary | null, enabled: boolean): Vehi
         const res = await fetch("/api/vehicles", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ tripIds }),
+          body: JSON.stringify({ trips }),
         });
         if (!res.ok) throw new Error(String(res.status));
         const data = (await res.json()) as VehiclesResponse;
@@ -64,7 +68,7 @@ export function useVehicles(itinerary: Itinerary | null, enabled: boolean): Vehi
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-    // tripIds は key が同じなら同じ内容
+    // trips は key が同じなら同じ内容
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, enabled]);
 
