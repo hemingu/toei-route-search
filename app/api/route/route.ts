@@ -135,9 +135,10 @@ export async function POST(req: Request) {
   }
   try {
     const { net, idx, info } = await engineFor(parsed);
-    const result = search(net, idx, parsed);
-    // 徒歩区間の線を道なりにする（道路網データがなければ直線のまま）
-    applyWalkGeometry(result.itineraries, loadWalkRouter());
+    // 出発地・目的地からの徒歩は道のりで計算し、徒歩区間の線も道なりにする（道路網データがなければ直線距離×係数・直線）
+    const walk = loadWalkRouter();
+    const result = search(net, idx, parsed, { walk });
+    applyWalkGeometry(result.itineraries, walk);
     return NextResponse.json({ ...result, realtime: info });
   } catch (e) {
     // エンジン側の入力エラー（存在しない駅など）は 400、それ以外は 500

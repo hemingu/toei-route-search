@@ -88,4 +88,20 @@ describe("徒歩の道路網", () => {
     const [xl, xa] = P(1500, 1500);
     expect(router.route(fa, fl, xa, xl)).toBeNull();
   });
+
+  it("1 地点から複数地点までの道のり（道までの距離も含む）", () => {
+    const { router } = makeRouter();
+    // 西の道から 20m 東の点から：同じ道の上の点、コの字の反対側の点、道から遠すぎる点、上限を超える点
+    const [fl, fa] = P(20, 100);
+    const pts = [P(10, 300), P(390, 100), P(200, -100), P(390, 100)].map(([lon, lat]) => ({ lat, lon }));
+    const d = router.distancesFrom(fa, fl, pts.slice(0, 3), 2000)!;
+    expect(d[0]).toBeCloseTo(20 + 200 + 10, -1);
+    expect(d[1]).toBeCloseTo(20 + 300 + 400 + 300 + 10, -1);
+    expect(Number.isNaN(d[2])).toBe(true); // 最寄りの道まで 200m 超
+    const near = router.distancesFrom(fa, fl, [pts[3]], 500)!;
+    expect(near[0]).toBe(Infinity);
+    // 出発点を道に結びつけられなければ null
+    const [xl, xa] = P(200, -400);
+    expect(router.distancesFrom(xa, xl, pts, 2000)).toBeNull();
+  });
 });

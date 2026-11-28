@@ -36,4 +36,19 @@ describe("目的地への徒歩", () => {
     const r = search(net, idx, baseRequest({ to: dest, accessLimit: 200 }));
     expect(r.itineraries).toEqual([]);
   });
+
+  it("道のりが渡されればそれを使い、道に結びつけられない停留所は直線距離×1.3 で見積もる", () => {
+    // Y までの道のりは 350m（直線 300m）、X は道に結びつけられない（NaN）
+    const walk = {
+      distancesFrom: (_lat: number, _lon: number, targets: { lat: number; lon: number }[]) =>
+        Float64Array.from(targets.map((t) => (t.lon > lonOffset(500) + 0.1 ? 350 : NaN))),
+    };
+    const r = search(net, idx, baseRequest({ to: dest, accessLimit: 400 }), { walk });
+    const eg = r.itineraries[0].legs.at(-1)!;
+    expect(eg.type === "walk" && eg.kind).toBe("egress");
+    expect(eg.type === "walk" && eg.distance).toBe(350);
+    // 道のりが上限を超えれば使えない
+    const r2 = search(net, idx, baseRequest({ to: dest, accessLimit: 340 }), { walk });
+    expect(r2.itineraries).toEqual([]);
+  });
 });

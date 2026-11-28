@@ -14,6 +14,8 @@ interface SnapPoint {
   along: number;
   /** 射影した点 [lon, lat] */
   point: [number, number];
+  /** 元の点から射影点までの直線距離（m） */
+  offset: number;
   /** ea 側から射影点までの形（ea の座標を含み、射影点は含まない） */
   headA: [number, number][];
   /** 射影点から eb 側までの形（射影点は含まず、eb の座標を含む） */
@@ -186,7 +188,58 @@ export class WalkRouter {
     for (let s = 0; s <= bs; s++) headA.push(this.point(be, s));
     const tailB: [number, number][] = [];
     for (let s = bs + 1; s < n; s++) tailB.push(this.point(be, s));
-    return { edge: be, along, point, headA, tailB };
+    return { edge: be, along, point, offset: best, headA, tailB };
+  }
+
+  /**
+   * 1 地点から複数地点までの道のり（m）。それぞれの点から最寄りの道までの直線距離も含む。
+   * 出発点を道に結びつけられなければ null。到着点を道に結びつけられなければ NaN、maxDistance 以内で届かなければ Infinity
+   */
+  distancesFrom(lat: number, lon: number, targets: { lat: number; lon: number }[], maxDistance: number): Float64Array | null {
+    const out = new Float64Array(targets.length).fill(Infinity);
+    const a = this.snap(lat, lon);
+    if (!a) return null;
+    const c = this.c;
+    const snaps = targets.map((t) => this.snap(t.lat, t.lon));
+    // 到着点の辺の両端ノード（Dijkstra の打ち切りに使う）
+    const id = ++this.run;
+    const { dist, stamp } = this;
+    const heap = new MinHeap();
+    const relax = (v: number, d: number) => {
+      if (stamp[v] === id && dist[v] <= d) return;
+      stamp[v] = id;
+      dist[v] = d;
+      heap.push(d, v);
+    };
+    const limit = maxDistance - a.offset;
+    if (limit >= 0) {
+      relax(c.ea[a.edge], a.along);
+      relax(c.eb[a.edge], c.len[a.edge] - a.along);
+      while (heap.size > 0) {
+        const [du, u] = heap.pop();
+        if (du > dist[u] + 1e-6) continue;
+        if (du > limit) break;
+        for (let k = this.off[u]; k < this.off[u + 1]; k++) {
+          const e = this.inc[k];
+          const v = c.ea[e] === u ? c.eb[e] : c.ea[e];
+          const nd = du + c.len[e];
+          if (nd <= limit) relax(v, nd);
+        }
+      }
+    }
+    const at = (v: number) => (stamp[v] === id ? dist[v] : Infinity);
+    for (let i = 0; i < targets.length; i++) {
+      const b = snaps[i];
+      if (!b) {
+        out[i] = NaN;
+        continue;
+      }
+      let road = Math.min(at(c.ea[b.edge]) + b.along, at(c.eb[b.edge]) + c.len[b.edge] - b.along);
+      if (b.edge === a.edge) road = Math.min(road, Math.abs(a.along - b.along));
+      const d = a.offset + road + b.offset;
+      if (d <= maxDistance) out[i] = d;
+    }
+    return out;
   }
 
   /** 辺 e を node から反対側へたどる形（node の座標は含まず、反対側のノードを含む） */

@@ -84,7 +84,7 @@ export default function WalkLimitInput({ value, onChange }: Props) {
         <NumberField label="最寄り停留所までの徒歩" unit="m" min={0} max={2000} step={50}
           value={value.accessLimit} onChange={(n) => set({ accessLimit: n })} />
       </div>
-      <p className="hint">0 にすると駅構内の乗換のみ。乗換の徒歩は OpenStreetMap の道のり、出発地・目的地からの徒歩は直線距離×1.3 の見積もりです。</p>
+      <p className="hint">0 にすると駅構内の乗換のみ。徒歩の距離は OpenStreetMap の道のりで計算します。</p>
     </fieldset>
   );
 }

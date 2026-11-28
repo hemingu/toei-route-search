@@ -23,6 +23,15 @@ const MAX_RESULTS = 4;
 const MAX_ROUNDS = 8;
 const NOT_FOUND = "条件に合うルートが見つかりませんでした。徒歩の上限を広げるか、使う交通機関を増やしてください。";
 
+/** 道なりの徒歩距離を求めるもの（lib/walk/router の WalkRouter）。なければ直線距離×係数で見積もる */
+export interface WalkDistances {
+  distancesFrom(lat: number, lon: number, targets: { lat: number; lon: number }[], maxDistance: number): Float64Array | null;
+}
+
+export interface SearchOptions {
+  walk?: WalkDistances | null;
+}
+
 interface Resolved {
   place: Place;
   /** 停留所ごとの徒歩（駅指定なら sec=0, dist=0, walk=false） */
@@ -63,23 +72,40 @@ function validate(net: Network, req: SearchRequest): void {
     bad("出発地と目的地が同じです。");
 }
 
-function resolvePlace(net: Network, idx: EngineIndex, place: Place, req: SearchRequest, mask: number): Resolved {
+function resolvePlace(
+  net: Network,
+  idx: EngineIndex,
+  place: Place,
+  req: SearchRequest,
+  mask: number,
+  walk: WalkDistances | null,
+): Resolved {
   const stops = new Map<number, { sec: number; dist: number }>();
   if (place.type === "station") {
     for (const s of idx.stationStops.get(place.key) ?? []) stops.set(s, { sec: 0, dist: 0 });
     return { place, stops, isPoint: false };
   }
-  const maxStraight = req.accessLimit / WALK_DETOUR_FACTOR;
+  // 道のりは直線距離以上なので、まず直線距離で候補を絞る
+  const maxStraight = req.accessLimit;
   const cosLat = Math.cos((place.lat * Math.PI) / 180);
+  const cand: number[] = [];
   for (let i = 0; i < idx.nStops; i++) {
     const ey = (idx.stopLat[i] - place.lat) * 111195;
     const ex = (idx.stopLon[i] - place.lon) * 111195 * cosLat;
     if (ex * ex + ey * ey > maxStraight * maxStraight * 1.02) continue;
     if (idx.spOff[i + 1] === idx.spOff[i]) continue;
     if (!((mask >> ALL_MODES.indexOf(net.stops[i].mode)) & 1)) continue;
-    const d = haversine(place.lat, place.lon, idx.stopLat[i], idx.stopLon[i]) * WALK_DETOUR_FACTOR;
-    if (d <= req.accessLimit) stops.set(i, { sec: Math.ceil((d / req.walkSpeed) * 60), dist: d });
+    cand.push(i);
   }
+  const road = walk && cand.length > 0
+    ? walk.distancesFrom(place.lat, place.lon, cand.map((i) => ({ lat: idx.stopLat[i], lon: idx.stopLon[i] })), req.accessLimit)
+    : null;
+  cand.forEach((i, k) => {
+    // 道のりが出せればそれを使い、道に結びつけられないときは直線距離×係数で見積もる
+    let d = road ? road[k] : NaN;
+    if (Number.isNaN(d)) d = haversine(place.lat, place.lon, idx.stopLat[i], idx.stopLon[i]) * WALK_DETOUR_FACTOR;
+    if (d <= req.accessLimit) stops.set(i, { sec: Math.ceil((d / req.walkSpeed) * 60), dist: d });
+  });
   return { place, stops, isPoint: true };
 }
 
@@ -162,13 +188,14 @@ class Searcher {
     private net: Network,
     private idx: EngineIndex,
     private req: SearchRequest,
+    private walk: WalkDistances | null = null,
   ) {
     this.mask = req.modes.reduce((m, x) => m | (1 << ALL_MODES.indexOf(x)), 0);
     const wl = req.walkLimit;
     const lim = wl.type === "time" ? wl.value * req.walkSpeed : wl.value;
     this.maxWalk = Math.min(lim, MAX_WALK_DISTANCE);
-    this.from = resolvePlace(net, idx, req.from, req, this.mask);
-    this.to = resolvePlace(net, idx, req.to, req, this.mask);
+    this.from = resolvePlace(net, idx, req.from, req, this.mask, walk);
+    this.to = resolvePlace(net, idx, req.to, req, this.mask, walk);
     this.date = req.date.replace(/-/g, "");
   }
 
@@ -348,7 +375,8 @@ class Searcher {
     if (!this.from.isPoint || !this.to.isPoint) return null;
     const f = this.from.place as Extract<Place, { type: "point" }>;
     const g = this.to.place as Extract<Place, { type: "point" }>;
-    const d = haversine(f.lat, f.lon, g.lat, g.lon) * WALK_DETOUR_FACTOR;
+    let d = this.walk?.distancesFrom(f.lat, f.lon, [g], this.req.accessLimit)?.[0] ?? NaN;
+    if (Number.isNaN(d)) d = haversine(f.lat, f.lon, g.lat, g.lon) * WALK_DETOUR_FACTOR;
     if (d > this.req.accessLimit) return null;
     const dur = Math.ceil((d / this.req.walkSpeed) * 60);
     const dep = type === "depart" ? anchor : anchor - dur;
@@ -364,9 +392,9 @@ function tripKey(it: Itinerary): string {
     .join("|");
 }
 
-export function search(net: Network, idx: EngineIndex, req: SearchRequest): SearchResponse {
+export function search(net: Network, idx: EngineIndex, req: SearchRequest, opts: SearchOptions = {}): SearchResponse {
   validate(net, req);
-  const sr = new Searcher(net, idx, req);
+  const sr = new Searcher(net, idx, req, opts.walk ?? null);
   const T = toSec(req.date, req.time);
   const walk = sr.walkOnly(T, req.timeType);
   const cap = walk ? MAX_RESULTS - 1 : MAX_RESULTS;
