@@ -66,6 +66,8 @@ export function raptor(net: Network, idx: EngineIndex, q: RaptorQuery): RaptorRe
   const pB = new Int32Array(size); // 乗車: trip / 徒歩: 距離(m)
   const pC = new Int32Array(size); // 乗車: 乗車位置 / 徒歩: 所要秒
   const pD = new Int32Array(size); // 乗車: 降車位置 * 2 + 前日フラグ
+  // そのラベルに着くまでの乗換徒歩（徒歩乗換・駅構内乗換）の合計距離（m）。同じ便に乗れる停留所が複数あるときの選択に使う
+  const wsum = new Int32Array(size);
   const best = new Int32Array(N).fill(INF);
   const stamp = new Int32Array(N).fill(-1);
 
@@ -105,6 +107,7 @@ export function raptor(net: Network, idx: EngineIndex, q: RaptorQuery): RaptorRe
         pA[to] = s.stop;
         pB[to] = Math.round(idx.sDist[e]);
         pC[to] = idx.sTime[e];
+        wsum[to] = pB[to];
         if (stamp[to] !== 0) {
           stamp[to] = 0;
           marked.push(to);
@@ -169,6 +172,7 @@ export function raptor(net: Network, idx: EngineIndex, q: RaptorQuery): RaptorRe
         const shift = -DAY * o;
         let ti = -1;
         let bpos = -1;
+        let bwalk = 0;
         for (let pos = startPos; pos < n; pos++) {
           const s = stops[pos];
           if (ti >= 0) {
@@ -181,6 +185,7 @@ export function raptor(net: Network, idx: EngineIndex, q: RaptorQuery): RaptorRe
               pB[base + s] = ti;
               pC[base + s] = bpos;
               pD[base + s] = pos * 2 + o;
+              wsum[base + s] = bwalk;
               if (stamp[s] !== k) {
                 stamp[s] = k;
                 next.push(s);
@@ -193,9 +198,13 @@ export function raptor(net: Network, idx: EngineIndex, q: RaptorQuery): RaptorRe
             const th = prev - shift;
             if (ti < 0 || th <= trips[ti].times[2 * pos + 1]) {
               const cand = findTrip(trips, act, pos, th);
-              if (cand >= 0 && (ti < 0 || cand < ti)) {
+              // より早い便に乗れるなら乗り換える。同じ便でも、ここで乗る方が乗換の徒歩が短ければ乗車停留所を変える
+              // （例：降りた停留所から、同じ系統の手前の停留所より先の停留所の方が近いとき）
+              const w = wsum[prevBase + s];
+              if (cand >= 0 && (ti < 0 || cand < ti || (cand === ti && w < bwalk))) {
                 ti = cand;
                 bpos = pos;
+                bwalk = w;
               }
             }
           }
@@ -236,6 +245,7 @@ export function raptor(net: Network, idx: EngineIndex, q: RaptorQuery): RaptorRe
           pA[base + to] = p;
           pB[base + to] = Math.round(idx.sDist[e]);
           pC[base + to] = idx.sTime[e];
+          wsum[base + to] = wsum[base + p] + pB[base + to];
           if (stamp[to] !== k) {
             stamp[to] = k;
             next.push(to);
@@ -256,6 +266,7 @@ export function raptor(net: Network, idx: EngineIndex, q: RaptorQuery): RaptorRe
             pA[base + to] = p;
             pB[base + to] = Math.round(d);
             pC[base + to] = dur;
+            wsum[base + to] = wsum[base + p] + pB[base + to];
             if (stamp[to] !== k) {
               stamp[to] = k;
               next.push(to);
