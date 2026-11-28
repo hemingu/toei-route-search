@@ -895,7 +895,14 @@ a {
   font-size: 0.9em;
 }
 .rt-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 2px;
   font-weight: 600;
+}
+.rt-status > span:first-child {
+  flex: none;
 }
 .rt-approx {
   font-weight: normal;
