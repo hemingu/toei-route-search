@@ -188,6 +188,7 @@ function LegView({ leg, vehicles }: { leg: Leg; vehicles: VehicleState | null })
           </span>
         )}
       </div>
+      <AlternativesView leg={leg} />
       {vehicles && <VehicleView leg={leg} vehicle={vehicles.byTrip.get(leg.tripId) ?? null} state={vehicles} />}
       <div className="leg-stop">
         {timeView(leg.departure)}
@@ -221,7 +222,6 @@ function LegView({ leg, vehicles }: { leg: Leg; vehicles: VehicleState | null })
         {timeView(leg.arrival)}
         <span>{leg.to.name}</span>
       </div>
-      <AlternativesView leg={leg} />
     </li>
   );
 }
