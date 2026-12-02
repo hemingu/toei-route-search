@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { Itinerary } from "@/lib/types";
@@ -59,6 +59,8 @@ function vehicleEl(icon: string, color: string, title: string): HTMLElement {
 
 export default function MapView({ from, to, itinerary, vehicles, picking, onPick }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
+  // WebGL2 が使えないなど、地図を作れなかったときの理由（地図の代わりに案内を出す）
+  const [mapError, setMapError] = useState<string | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const readyRef = useRef(false);
   const markersRef = useRef<maplibregl.Marker[]>([]);
@@ -79,33 +81,41 @@ export default function MapView({ from, to, itinerary, vehicles, picking, onPick
   useEffect(() => {
     if (!containerRef.current) return;
     maplibregl.setWorkerUrl("/maplibre-gl-worker.mjs");
-    const map = new maplibregl.Map({
-      container: containerRef.current,
-      center: [139.75, 35.69],
-      zoom: 11,
-      // 地図の操作ボタンの説明を日本語にする
-      locale: {
-        "GeolocateControl.FindMyLocation": "現在地を表示",
-        "GeolocateControl.LocationNotAvailable": "現在地を取得できません",
-        "NavigationControl.ZoomIn": "拡大",
-        "NavigationControl.ZoomOut": "縮小",
-        "AttributionControl.ToggleAttribution": "出典の表示を切り替え",
-      },
-      style: {
-        version: 8,
-        sources: {
-          gsi: {
-            type: "raster",
-            tiles: ["https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png"],
-            tileSize: 256,
-            maxzoom: 18,
-            attribution:
-              '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院タイル</a>',
-          },
+    let map: maplibregl.Map;
+    try {
+      map = new maplibregl.Map({
+        container: containerRef.current,
+        center: [139.75, 35.69],
+        zoom: 11,
+        // 地図の操作ボタンの説明を日本語にする
+        locale: {
+          "GeolocateControl.FindMyLocation": "現在地を表示",
+          "GeolocateControl.LocationNotAvailable": "現在地を取得できません",
+          "NavigationControl.ZoomIn": "拡大",
+          "NavigationControl.ZoomOut": "縮小",
+          "AttributionControl.ToggleAttribution": "出典の表示を切り替え",
         },
-        layers: [{ id: "gsi", type: "raster", source: "gsi" }],
-      },
-    });
+        style: {
+          version: 8,
+          sources: {
+            gsi: {
+              type: "raster",
+              tiles: ["https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png"],
+              tileSize: 256,
+              maxzoom: 18,
+              attribution:
+                '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院タイル</a>',
+            },
+          },
+          layers: [{ id: "gsi", type: "raster", source: "gsi" }],
+        },
+      });
+    } catch (e) {
+      // 地図がなくても検索と経路の一覧は使えるので、画面全体を止めない
+      console.error(e);
+      setMapError(e instanceof Error ? e.message : String(e));
+      return;
+    }
     mapRef.current = map;
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     // 「現在地」ボタン：押すと現在地を表示し、移動に合わせて地図が追従する（カーナビの現在地ボタンと同じ）。
@@ -313,5 +323,16 @@ export default function MapView({ from, to, itinerary, vehicles, picking, onPick
     return flush();
   }, [itinerary, vehicles]);
 
+  if (mapError) {
+    return (
+      <div className="map-container map-error" role="note">
+        <p>このブラウザでは地図を表示できません。経路の検索と一覧はそのまま使えます。</p>
+        <p>
+          地図の表示には WebGL2 が必要です。ブラウザの設定でハードウェアアクセラレーションが有効になっているか確認してください。
+          Firefox では about:support の「グラフィック」欄で WebGL 2 の状態を確認できます。
+        </p>
+      </div>
+    );
+  }
   return <div ref={containerRef} className="map-container" aria-label="地図" />;
 }
