@@ -175,7 +175,27 @@ export interface TransitLeg {
   stops: { name: string; arrival: number; departure: number }[];
   /** 乗車停留所より前の停留所（始発から順に。パターン内の位置 0〜乗車位置-1 に対応） */
   before?: { name: string; departure: number }[];
+  /** 前後の便：乗車停留所（と同じ駅・停留所グループ）から降車停留所（同）まで乗り換えずに行ける便。発車時刻の順 */
+  alternatives?: LegAlternative[];
   geometry: [number, number][]; // [lon, lat]
+}
+
+export interface LegAlternative {
+  tripId: string;
+  mode: Mode;
+  routeName: string;
+  color: string;
+  textColor: string;
+  headsign: string;
+  /** 乗る停留所・降りる停留所の名前（同じグループの別のりば・別路線の駅のことがある） */
+  from: string;
+  to: string;
+  departure: number;
+  arrival: number;
+  /** 遅延（秒）。リアルタイム反映時のみ。departure/arrival は遅延込み */
+  delay?: number;
+  /** 経路で乗る便なら true */
+  current?: boolean;
 }
 
 export type Leg = WalkLeg | TransitLeg;

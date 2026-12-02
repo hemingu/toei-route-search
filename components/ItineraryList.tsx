@@ -97,6 +97,47 @@ function VehicleView({ leg, vehicle, state }: { leg: TransitLeg; vehicle: Vehicl
   );
 }
 
+/** 前後の便：乗車停留所から降車停留所まで乗り換えずに行ける便（系統・路線を問わない） */
+function AlternativesView({ leg }: { leg: TransitLeg }) {
+  const [open, setOpen] = useState(false);
+  const alts = leg.alternatives ?? [];
+  const others = alts.filter((a) => !a.current).length;
+  if (others === 0) return null;
+  return (
+    <div className="leg-alts">
+      <button type="button" className="link-btn" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        {open ? "▼" : "▶"} 前後の便（{leg.from.name} → {leg.to.name}）
+      </button>
+      {open && (
+        <ol className="alt-list">
+          {alts.map((a) => {
+            const delayed = (a.delay ?? 0) >= 60;
+            const notes: string[] = [];
+            if (a.from !== leg.from.name) notes.push(`${a.from}から`);
+            if (a.to !== leg.to.name) notes.push(`${a.to}まで`);
+            return (
+              <li key={a.tripId} className={a.current ? "current" : undefined}>
+                <span className="alt-time">
+                  {fmtTime(a.departure)}→{fmtTime(a.arrival)}
+                </span>
+                <span className="alt-body">
+                  <span className="line-badge small" style={{ background: a.color, color: a.textColor }}>
+                    {a.routeName}
+                  </span>
+                  {a.headsign && <span>{a.headsign}行</span>}
+                  {notes.length > 0 && <span className="muted">（{notes.join("、")}）</span>}
+                  {delayed && <span className="delay-badge">約{Math.round((a.delay ?? 0) / 60)}分遅れ</span>}
+                  {a.current && <span className="vtag">この便</span>}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </div>
+  );
+}
+
 function LegView({ leg, vehicles }: { leg: Leg; vehicles: VehicleState | null }) {
   const [open, setOpen] = useState(false);
   if (leg.type === "walk") {
@@ -113,6 +154,9 @@ function LegView({ leg, vehicles }: { leg: Leg; vehicles: VehicleState | null })
           </span>
         </div>
         <div className="leg-sub">
+          <span className="walk-times">
+            {fmtTime(leg.departure)}→{fmtTime(leg.arrival)}
+          </span>
           {leg.from.name} → {leg.to.name}
         </div>
       </li>
@@ -177,6 +221,7 @@ function LegView({ leg, vehicles }: { leg: Leg; vehicles: VehicleState | null })
         {timeView(leg.arrival)}
         <span>{leg.to.name}</span>
       </div>
+      <AlternativesView leg={leg} />
     </li>
   );
 }
@@ -230,9 +275,23 @@ export default function ItineraryList({ itineraries, selected, onSelect, vehicle
             </button>
             {isSel && (
               <ol className="legs">
+                <li className="leg-end">
+                  <span className="t">{fmtTime(it.departure)}</span>
+                  <span>
+                    <span className="end-tag">出発</span>
+                    {it.legs[0]?.from.name}
+                  </span>
+                </li>
                 {it.legs.map((l, k) => (
                   <LegView key={k} leg={l} vehicles={vehicles} />
                 ))}
+                <li className="leg-end">
+                  <span className="t">{fmtTime(it.arrival)}</span>
+                  <span>
+                    <span className="end-tag">到着</span>
+                    {it.legs[it.legs.length - 1]?.to.name}
+                  </span>
+                </li>
               </ol>
             )}
           </li>

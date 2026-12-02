@@ -14,6 +14,7 @@ import {
   type WalkLeg,
 } from "../types";
 import { haversine } from "./geo";
+import { legAlternatives } from "./alternatives";
 import { sliceShape } from "./shape";
 import type { EngineIndex } from "./index";
 import { raptor, type RaptorArrival, type RaptorResult, type Step } from "./raptor";
@@ -242,6 +243,14 @@ class Searcher {
       arrival: trip.times[2 * st.alight] + shift,
       stops,
       before,
+      alternatives: legAlternatives(net, this.idx, {
+        boardStop: pat.stops[st.board],
+        alightStop: pat.stops[st.alight],
+        tripId: trip.id,
+        departure: trip.times[2 * st.board + 1] + shift,
+        date: this.date,
+        modeMask: this.mask,
+      }),
       geometry,
       // リアルタイム反映の臨時便なら遅延を付ける（降車が遅延区間にかかる場合）
       ...(trip.rt && st.alight >= trip.rt.fromPos
